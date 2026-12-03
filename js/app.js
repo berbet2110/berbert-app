@@ -156,6 +156,7 @@ async function enviando(botao, acao) {
 
 /* ---------- Ícones (SVG) ---------- */
 const ICONES = {
+  contratos: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/><path d="M16 17l1.5 1.5L20 16"/>',
   sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   lua: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
   painel: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
@@ -269,6 +270,7 @@ const ROTAS = [
   { rota: 'cliente', titulo: 'Cliente', modulo: 'clientes', fn: paginaCliente, foraDoMenu: true, menu: 'clientes' },
   { rota: 'agenda', titulo: 'Agenda', modulo: 'agenda', fn: agenda },
   { rota: 'orcamentos', titulo: 'Ordens de Serviço', modulo: 'orcamentos', fn: orcamentos },
+  { rota: 'contratos', titulo: 'Contratos', modulo: 'contratos', fn: contratos },
   { rota: 'laudos', titulo: 'Laudos', modulo: 'laudos', fn: laudos },
   // Página de um laudo: 'laudo/<id>', 'laudo/novo' (dedetização) ou 'laudo/novo-caixa' (caixa d'água).
   { rota: 'laudo', titulo: 'Laudo', modulo: 'laudos', fn: paginaLaudo, foraDoMenu: true, menu: 'laudos' },
@@ -538,7 +540,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.4';
+const VERSAO_APP = '2026-12-03.5';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -627,6 +629,8 @@ function painel(el) {
         ${verAgenda ? '<button class="btn" id="novo-ag">+ Agendamento</button>' : ''}
         ${DB.pode('clientes') ? '<button class="btn sec" id="novo-cli">+ Cliente</button>' : ''}
       </div></div>
+    ${DB.pode('contratos') && visitasPendentes().length ? `<div class="cartao aviso-linha"><span><b>${visitasPendentes().length} visita(s) de contrato</b> nos próximos dias ainda sem agendamento e ordem de serviço.</span>
+      <button class="btn sec" id="ir-contratos">Ver contratos</button></div>` : ''}
     <div class="grade-kpi">${kpis.map(([r, v]) => `<div class="kpi"><div class="rotulo">${r}</div><div class="valor">${v}</div></div>`).join('')}</div>
     ${blocosResumo(hoje, fin, verFin)}
     ${verAgenda ? `<div class="cartao"><h3>Próximos 7 dias</h3>${tabelaAgendamentos(proximos, false)}</div>` : ''}
@@ -640,6 +644,8 @@ function painel(el) {
     try { localStorage.setItem('berbert-painel-' + c.dataset.exibir, c.checked ? '1' : '0'); } catch { /* sem armazenamento */ }
   }));
   if (verAgenda) $('#novo-ag', el).addEventListener('click', () => formAgendamento(null, { data: hoje }));
+  const irCtr = $('#ir-contratos', el);
+  if (irCtr) irCtr.addEventListener('click', () => irPara('contratos'));
   if (DB.pode('clientes')) $('#novo-cli', el).addEventListener('click', () => abrirCliente('novo'));
 }
 
@@ -2058,6 +2064,7 @@ function paginaOrcamento(el, id) {
         ${campoCliente(o.clienteId)}
         ${campo('Emissão', 'data', o.data, 'date', 'required')}
         <label>Situação<select name="status">${opcoes(STATUS_ORC, statusOrc(o))}</select></label>
+        <label>Nota fiscal<select name="notaFiscal">${opcoes([['sem', 'Sem nota fiscal'], ['com', 'Com nota fiscal']], o.notaFiscal === 'com' ? 'com' : 'sem')}</select></label>
         <h3 class="full secao">Serviços</h3>
         <label class="full">Adicionar serviço do cadastro
           <select id="add-servico"><option value="">${servicos.length ? '— escolha um serviço para adicionar —' : 'Nenhum serviço cadastrado (cadastre em Cadastros → Serviços)'}</option>
@@ -2241,11 +2248,14 @@ function imprimirFAES(o) {
 }
 
 // QR Code e "copia e cola" do PIX no valor da ordem (vazio se a chave PIX não estiver em Configurações).
+// Com nota fiscal usa a chave do CNPJ; sem nota, a outra chave (se não houver, usa a mesma).
+const chavePixDe = (o, c = DB.config()) => (o.notaFiscal === 'com' ? c.pixChave : c.pixChaveSemNF || c.pixChave) || '';
 function pixDaOrdem(o) {
   const c = DB.config();
   const valor = totalOrcamento(o);
-  if (!c.pixChave || !(valor > 0)) return null;
-  const codigo = PIX.codigo({ chave: c.pixChave, nome: c.pixNome || c.empresa, cidade: c.pixCidade || 'Campo Mourão', valor, identificador: 'OS' + o.numero });
+  const chave = chavePixDe(o, c);
+  if (!chave || !(valor > 0)) return null;
+  const codigo = PIX.codigo({ chave, nome: c.pixNome || c.empresa, cidade: c.pixCidade || 'Campo Mourão', valor, identificador: 'OS' + o.numero });
   return { codigo, valor, svg: PIX.qrSvg(codigo) };
 }
 function blocoPixDoc(o) {
@@ -2255,13 +2265,20 @@ function blocoPixDoc(o) {
 }
 function janelaPix(o) {
   const p = pixDaOrdem(o);
-  if (!p) { avisar(DB.config().pixChave ? 'A ordem está sem valor.' : 'Cadastre a chave PIX em Configurações.', 'erro'); return; }
+  if (!p) { avisar(chavePixDe(o) ? 'A ordem está sem valor.' : 'Cadastre a chave PIX em Configurações.', 'erro'); return; }
   const cli = DB.obter('clientes', o.clienteId) || {};
-  abrirModal(`PIX da ordem nº ${o.numero}`, `<div class="pix-janela">${p.svg}
-      <p>Valor: <b>${moeda(p.valor)}</b></p>
+  abrirModal(`PIX da ordem nº ${o.numero}`, `<div class="pix-janela">
+      <div class="abas pix-nf"><button type="button" class="aba ${o.notaFiscal === 'com' ? '' : 'ativa'}" data-nf="sem">Sem nota fiscal</button>
+        <button type="button" class="aba ${o.notaFiscal === 'com' ? 'ativa' : ''}" data-nf="com">Com nota fiscal</button></div>
+      ${p.svg}
+      <p>Valor: <b>${moeda(p.valor)}</b> · chave ${esc(chavePixDe(o))}</p>
       <label>PIX copia e cola<textarea readonly rows="4" id="pix-texto">${esc(p.codigo)}</textarea></label>
       <div class="form-acoes"><button type="button" class="btn sec" id="pix-copiar">Copiar código</button>
         <button type="button" class="btn whats" id="pix-whats">Enviar pelo WhatsApp</button></div></div>`, (raiz) => {
+    raiz.querySelectorAll('[data-nf]').forEach((b) => b.addEventListener('click', () => {
+      if ((o.notaFiscal === 'com' ? 'com' : 'sem') === b.dataset.nf) return;
+      janelaPix(DB.salvarItem('orcamentos', { id: o.id, notaFiscal: b.dataset.nf }));
+    }));
     $('#pix-copiar', raiz).addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(p.codigo); } catch { $('#pix-texto', raiz).select(); document.execCommand('copy'); }
       avisar('Código PIX copiado.');
@@ -3039,7 +3056,8 @@ function configuracoes(el) {
         ${campo('Responsável técnico', 'responsavelTecnico', c.responsavelTecnico)}
         ${campo('Registro do responsável (CRQ/CRBio)', 'registroResp', c.registroResp)}
         <h3 class="full secao">PIX para receber dos clientes</h3>
-        ${campo('Chave PIX', 'pixChave', c.pixChave, 'text', 'placeholder="CNPJ, e-mail, telefone ou chave aleatória"')}
+        ${campo('Chave PIX — serviços COM nota fiscal', 'pixChave', c.pixChave, 'text', 'placeholder="CNPJ, e-mail, telefone ou chave aleatória"')}
+        ${campo('Chave PIX — serviços SEM nota fiscal', 'pixChaveSemNF', c.pixChaveSemNF, 'text', 'placeholder="Ex.: e-mail"')}
         ${campo('Nome do recebedor (como está no banco)', 'pixNome', c.pixNome || c.empresa)}
         ${campo('Cidade do recebedor', 'pixCidade', c.pixCidade || 'Campo Mourão')}
         <div class="form-acoes"><button class="btn" id="salvar-cfg">Salvar dados</button></div>

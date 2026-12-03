@@ -5,7 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-const COLECOES = ['clientes', 'agendamentos', 'orcamentos', 'laudos', 'financeiro', 'ligacoes'];
+const COLECOES = ['clientes', 'agendamentos', 'orcamentos', 'laudos', 'financeiro', 'ligacoes', 'contratos'];
 const MANTER = 14; // quantos backups guardar: duas semanas de backups diários (os mais antigos são apagados)
 
 const CORS = {

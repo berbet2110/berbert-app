@@ -2,11 +2,11 @@
 // Os registros que o funcionário pode ver ficam em memória para as telas
 // serem rápidas; toda alteração é gravada no banco em seguida, em ordem.
 const DB = (() => {
-  const COLECOES = ['clientes', 'agendamentos', 'orcamentos', 'laudos', 'financeiro', 'ligacoes'];
+  const COLECOES = ['clientes', 'agendamentos', 'orcamentos', 'laudos', 'financeiro', 'ligacoes', 'contratos'];
   // Módulo exigido para ler cada coleção (clientes: qualquer funcionário ativo).
   const MODULO = { clientes: null, agendamentos: 'agenda', orcamentos: 'orcamentos', laudos: 'laudos', financeiro: 'financeiro', ligacoes: 'ligacoes' };
   // Tabelas criadas depois da instalação: se ainda não existirem no banco, o app abre normalmente sem elas.
-  const OPCIONAIS = ['ligacoes'];
+  const OPCIONAIS = ['ligacoes', 'contratos'];
   const MODULOS = [
     ['clientes', 'Clientes'],
     ['agenda', 'Agenda'],
@@ -14,6 +14,7 @@ const DB = (() => {
     ['laudos', 'Laudos'],
     ['financeiro', 'Financeiro'],
     ['ligacoes', 'Ligações'],
+    ['contratos', 'Contratos'],
   ];
 
   let sb = null;

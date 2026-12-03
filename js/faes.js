@@ -118,7 +118,8 @@ const FAES = (() => {
         <tr class="faes-assin">
           <td><b>Controlador de pragas</b><br>Nome: ${esc(nomeControlador(x.tecnicoNome, colab(colaboradores, o.controlador)))}
             ${x.assinaturaTecnico ? `<img src="${x.assinaturaTecnico}" class="faes-assinatura" alt="Assinatura do técnico">` : '<div class="faes-linha"></div>'}Assinatura</td>
-          <td><b>Responsável técnico</b><br>Nome: ${esc(colab(colaboradores, o.responsavelTecnico))}<br>Nº Registro Conselho de Classe: ${esc(rt.registro || '')}<div class="faes-linha"></div>Assinatura</td>
+          <td><b>Responsável técnico</b><br>Nome: ${esc(colab(colaboradores, o.responsavelTecnico))}<br>Nº Registro Conselho de Classe: ${esc(rt.registro || '')}
+            ${e.assinaturaRT && o.responsavelTecnico ? `<img src="${esc(e.assinaturaRT)}" class="faes-assinatura" alt="Assinatura do responsável técnico">` : '<div class="faes-linha"></div>'}Assinatura</td>
           <td><b>Cliente</b><br>Nome: ${esc(x.assinaturaNome || c.nome || '')}
             <div class="faes-decl">Declaro que recebi a relação de medidas médicas preventivas antes e após o serviço, cópia da Licença Sanitária e Ambiental vigentes, e que as embalagens dos desinfetantes domissanitários utilizados foram recolhidas pela empresa prestadora do serviço.</div>
             ${x.assinatura ? `<img src="${x.assinatura}" class="faes-assinatura" alt="Assinatura do cliente">` : '<div class="faes-linha"></div>'}Assinatura${x.enviadoEm ? ` — assinado em ${new Date(x.enviadoEm).toLocaleString('pt-BR')}` : ''}</td>

@@ -234,14 +234,30 @@ function lerLinhas(raiz, colunas) {
 }
 
 /* ---------- Impressão ---------- */
-function imprimir(html) {
+// umaPagina: o documento sai sempre em uma folha A4 (diminui a escala quando o conteúdo passa da folha).
+function imprimir(html, { umaPagina = false } = {}) {
   const area = $('#impressao');
-  area.innerHTML = html;
+  area.innerHTML = umaPagina ? `<style>@page { size: A4; margin: ${MARGEM_A4}mm; }</style><div class="uma-pagina">${html}</div>` : html;
   document.body.classList.add('imprimindo');
   // Espera a logo carregar antes de abrir a impressão.
   const imagens = $$('img', area).filter((img) => !img.complete);
   Promise.all(imagens.map((img) => new Promise((ok) => { img.onload = img.onerror = ok; })))
-    .then(() => setTimeout(() => window.print(), 50));
+    .then(() => { if (umaPagina) ajustarUmaPagina(area); setTimeout(() => window.print(), 50); });
+}
+const MARGEM_A4 = 8;
+// Mede o documento na largura útil da folha A4 e aplica zoom para a altura caber na folha.
+function ajustarUmaPagina(area) {
+  const caixa = $('.uma-pagina', area);
+  if (!caixa) return;
+  const mm = 96 / 25.4;
+  const largura = (210 - 2 * MARGEM_A4) * mm;
+  const altura = (297 - 2 * MARGEM_A4) * mm - 6; // folga para arredondamentos do navegador
+  const antes = area.getAttribute('style') || '';
+  area.style.cssText = `display:block;position:absolute;left:-10000px;top:0;width:${largura}px;visibility:hidden`;
+  caixa.style.zoom = '';
+  const h = caixa.scrollHeight;
+  area.setAttribute('style', antes);
+  caixa.style.zoom = h > altura ? String(Math.floor((altura / h) * 1000) / 1000) : '';
 }
 window.addEventListener('afterprint', () => document.body.classList.remove('imprimindo'));
 
@@ -540,7 +556,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.8';
+const VERSAO_APP = '2026-12-03.9';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2254,7 +2270,7 @@ function painelExecucao(caixa, id) {
 
 function imprimirFAES(o) {
   const cliente = DB.obter('clientes', o.clienteId) || {};
-  imprimir(FAES.documento({ ordem: o, cliente, empresa: DB.config(), colaboradores: DB.catalogo('colaboradores') }));
+  imprimir(FAES.documento({ ordem: o, cliente, empresa: DB.config(), colaboradores: DB.catalogo('colaboradores') }), { umaPagina: true });
 }
 
 // QR Code e "copia e cola" do PIX no valor da ordem (vazio se a chave PIX não estiver em Configurações).
@@ -2319,7 +2335,7 @@ function imprimirOrcamento(o) {
     ${blocoPixDoc(o)}
     ${o.condicoes ? `<h3>Garantia e condições</h3><p style="white-space:pre-line">${esc(o.condicoes)}</p>` : ''}
     <div class="assinatura"><div>${esc(DB.config().empresa || 'Dedetizadora Berbert')}</div><div>De acordo — ${esc(cli ? cli.nome : 'Cliente')}</div></div>
-  </div>`);
+  </div>`, { umaPagina: true });
 }
 
 /* Laudos (certificado de dedetização e laudo de caixa d'água): js/laudos.js */

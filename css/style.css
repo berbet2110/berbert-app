@@ -219,6 +219,7 @@ td .sub { font-size: 12px; color: var(--suave); margin-top: 2px; }
 .faes-decl { font-size: 8.5px; margin: 4px 0; text-align: justify; }
 .faes-assinatura { display: block; max-height: 60px; max-width: 100%; margin: 4px 0 2px; }
 @media print { .faes { max-width: none; } }
+@media print { body.imprimindo #impressao .uma-pagina { break-inside: avoid; overflow: hidden; } .uma-pagina .doc, .uma-pagina .faes { max-width: none; } }
 
 .alerta-perigo { background: #fdecea; border: 1px solid #f3c3bd; border-radius: 8px; padding: 4px 14px; margin-bottom: 14px; color: #6d1f17; }
 

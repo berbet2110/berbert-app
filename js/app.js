@@ -523,7 +523,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.1';
+const VERSAO_APP = '2026-12-03.2';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2857,6 +2857,39 @@ function baixarBackup() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+// Backups automáticos: o servidor guarda uma cópia de tudo todo dia de madrugada (as 14 mais recentes).
+async function painelBackups(caixa) {
+  const tamanho = (b) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
+  const dataHora = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  const desenhar = (r, erro) => {
+    const info = r && r.info;
+    const horas = info ? (Date.now() - new Date(info.ultimo)) / 3600000 : Infinity;
+    caixa.innerHTML = `<h3>Backups automáticos</h3>
+      <p class="ajuda">O servidor guarda uma cópia completa dos dados <b>todo dia às 3h</b> e mantém as 14 mais recentes.
+        Para voltar um backup, baixe o arquivo e use "Restaurar / importar backup" logo abaixo.</p>
+      ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
+      ${info ? `<p>Último backup: <b>${dataHora(info.ultimo)}</b> (${esc(info.origem)})
+          ${horas > 48 ? '<span class="tag vermelho">atrasado</span>' : '<span class="tag verde">em dia</span>'}
+          <br><span class="ajuda">${Object.entries(info.contagem || {}).filter(([, n]) => n).map(([k, n]) => `${n.toLocaleString('pt-BR')} ${({ orcamentos: 'ordens de serviço', financeiro: 'lançamentos', ligacoes: 'ligações' })[k] || k}`).join(' · ')}</span></p>` : ''}
+      ${r && r.arquivos && r.arquivos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Arquivo</th><th>Tamanho</th><th></th></tr></thead><tbody>
+        ${r.arquivos.map((a) => `<tr><td>${esc(a.nome)}</td><td>${tamanho(a.tamanho)}</td>
+          <td><button class="btn sec peq" data-baixar="${esc(a.nome)}">Baixar</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="ajuda">Nenhum backup guardado ainda.</p>'}
+      <div class="form-acoes"><button class="btn sec" id="backup-agora">Fazer backup agora</button></div>`;
+    $('#backup-agora', caixa).addEventListener('click', (e) => enviando(e.target, async () => {
+      try { await DB.backup('fazer'); avisar('Backup feito.'); desenhar(await DB.backup('listar')); } catch (err) { desenhar(r, err.message); }
+    }));
+    caixa.querySelectorAll('[data-baixar]').forEach((b) => b.addEventListener('click', () => enviando(b, async () => {
+      try {
+        const { url } = await DB.backup('baixar', { arquivo: b.dataset.baixar });
+        const a = document.createElement('a');
+        a.href = url; a.download = b.dataset.baixar; document.body.appendChild(a); a.click(); a.remove();
+      } catch (err) { avisar('Não foi possível baixar: ' + err.message, 'erro'); }
+    })));
+  };
+  try { desenhar(await DB.backup('listar')); } catch (err) { desenhar(null, 'Não foi possível consultar os backups: ' + err.message); }
+}
+
 // Certificado digital A1 da empresa (usado para emitir as notas fiscais). O arquivo e a senha vão direto
 // para o cofre do servidor; a tela só mostra o resumo (titular, CNPJ e validade).
 async function painelCertificado(caixa) {
@@ -2899,6 +2932,7 @@ function configuracoes(el) {
   const c = DB.config();
   el.innerHTML = `
     <div class="cabecalho"><h2>Configurações</h2></div>
+    ${DB.perfil().admin ? '<div class="cartao" id="cartao-backups"><h3>Backups automáticos</h3><div class="vazio">Carregando...</div></div>' : ''}
     <div class="cartao" id="cartao-certificado"><h3>Nota fiscal — certificado digital A1</h3><div class="vazio">Carregando...</div></div>
     <div class="cartao"><h3>Dados da empresa (aparecem nas ordens de serviço e laudos)</h3>
       <form class="form" id="form-cfg">
@@ -2934,6 +2968,7 @@ function configuracoes(el) {
         <label class="btn sec">Restaurar / importar backup<input type="file" id="importar" accept="application/json,.json" hidden></label>
       </div></div>`;
   painelCertificado($('#cartao-certificado', el));
+  if (DB.perfil().admin) painelBackups($('#cartao-backups', el));
   $('#form-cfg', el).addEventListener('submit', (e) => {
     e.preventDefault();
     const dados = lerForm(e.target);

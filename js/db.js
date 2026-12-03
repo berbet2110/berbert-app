@@ -172,8 +172,11 @@ const DB = (() => {
       catalogos = { servicos: [], colaboradores: [], produtos: [] };
     },
     // Funções do servidor para nota fiscal (supabase/functions/fiscal).
-    async fiscal(acao, dados = {}) {
-      const { data, error } = await sb.functions.invoke('fiscal', { body: { acao, ...dados } });
+    async fiscal(acao, dados = {}) { return this.funcao('fiscal', acao, dados); },
+    // Backups automáticos guardados no servidor (supabase/functions/backup).
+    async backup(acao, dados = {}) { return this.funcao('backup', acao, dados); },
+    async funcao(nome, acao, dados = {}) {
+      const { data, error } = await sb.functions.invoke(nome, { body: { acao, ...dados } });
       if (error) {
         let msg = error.message;
         try { msg = (await error.context.json()).erro || msg; } catch { /* sem detalhe */ }

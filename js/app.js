@@ -523,7 +523,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.2';
+const VERSAO_APP = '2026-12-03.3';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1995,6 +1995,7 @@ function paginaOrcamento(el, id) {
       <h2>${novo ? 'Nova Ordem de Serviço' : `Nº ${o.numero} — ${esc(nomeCliente(o.clienteId))}`}</h2>
       ${novo ? '' : tag(statusOrc(o), STATUS_ORC)}
       ${novo ? '' : `<div class="acoes" style="margin-left:auto">
+        <button class="btn sec peq" id="pix-orc">PIX</button>
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
     </div>
@@ -2092,6 +2093,7 @@ function paginaOrcamento(el, id) {
     irPara('orcamentos', true);
   });
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
+  $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
   $('#imp-faes', el).addEventListener('click', () => imprimirFAES(DB.obter('orcamentos', o.id)));
   painelExecucao($('[data-painel="execucao"]', el), o.id);
 }
@@ -2185,6 +2187,41 @@ function imprimirFAES(o) {
   imprimir(FAES.documento({ ordem: o, cliente, empresa: DB.config(), colaboradores: DB.catalogo('colaboradores') }));
 }
 
+// QR Code e "copia e cola" do PIX no valor da ordem (vazio se a chave PIX não estiver em Configurações).
+function pixDaOrdem(o) {
+  const c = DB.config();
+  const valor = totalOrcamento(o);
+  if (!c.pixChave || !(valor > 0)) return null;
+  const codigo = PIX.codigo({ chave: c.pixChave, nome: c.pixNome || c.empresa, cidade: c.pixCidade || 'Campo Mourão', valor, identificador: 'OS' + o.numero });
+  return { codigo, valor, svg: PIX.qrSvg(codigo) };
+}
+function blocoPixDoc(o) {
+  const p = pixDaOrdem(o);
+  return p ? `<div class="pix-doc">${p.svg}<div><h3>Pague com PIX</h3><p>Valor: <b>${moeda(p.valor)}</b>. Aponte a câmera do celular
+    para o QR Code ou use o PIX copia e cola:</p><p class="pix-codigo">${esc(p.codigo)}</p></div></div>` : '';
+}
+function janelaPix(o) {
+  const p = pixDaOrdem(o);
+  if (!p) { avisar(DB.config().pixChave ? 'A ordem está sem valor.' : 'Cadastre a chave PIX em Configurações.', 'erro'); return; }
+  const cli = DB.obter('clientes', o.clienteId) || {};
+  abrirModal(`PIX da ordem nº ${o.numero}`, `<div class="pix-janela">${p.svg}
+      <p>Valor: <b>${moeda(p.valor)}</b></p>
+      <label>PIX copia e cola<textarea readonly rows="4" id="pix-texto">${esc(p.codigo)}</textarea></label>
+      <div class="form-acoes"><button type="button" class="btn sec" id="pix-copiar">Copiar código</button>
+        <button type="button" class="btn whats" id="pix-whats">Enviar pelo WhatsApp</button></div></div>`, (raiz) => {
+    $('#pix-copiar', raiz).addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(p.codigo); } catch { $('#pix-texto', raiz).select(); document.execCommand('copy'); }
+      avisar('Código PIX copiado.');
+    });
+    $('#pix-whats', raiz).addEventListener('click', () => {
+      const msg = `Olá${cli.contato || cli.nome ? ', ' + (cli.contato || cli.nome) : ''}! Segue o PIX da ordem de serviço nº ${o.numero}, no valor de ${moeda(p.valor)}.\n\nPIX copia e cola:\n${p.codigo}`;
+      const fones = extrairTelefones(cli.telefone);
+      const cel = fones.find((f) => f.numero.length === 11) || fones[0];
+      window.open(cel ? linkWhats(cel.numero, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    });
+  });
+}
+
 function imprimirOrcamento(o) {
   const cli = DB.obter('clientes', o.clienteId);
   const sub = (o.itens || []).reduce((s, i) => s + num(i.qtd || 1) * num(i.valor), 0);
@@ -2199,6 +2236,7 @@ function imprimirOrcamento(o) {
       <tr><td colspan="3" class="num"><b>TOTAL</b></td><td class="num"><b>${moeda(totalOrcamento(o))}</b></td></tr>
     </tbody></table>
     ${o.pagamento ? `<h3>Forma de pagamento</h3><p>${esc(o.pagamento)}</p>` : ''}
+    ${blocoPixDoc(o)}
     ${o.condicoes ? `<h3>Garantia e condições</h3><p style="white-space:pre-line">${esc(o.condicoes)}</p>` : ''}
     <div class="assinatura"><div>${esc(DB.config().empresa || 'Dedetizadora Berbert')}</div><div>De acordo — ${esc(cli ? cli.nome : 'Cliente')}</div></div>
   </div>`);
@@ -2947,6 +2985,10 @@ function configuracoes(el) {
         ${campo('Endereço', 'endereco', c.endereco, 'text', 'full')}
         ${campo('Responsável técnico', 'responsavelTecnico', c.responsavelTecnico)}
         ${campo('Registro do responsável (CRQ/CRBio)', 'registroResp', c.registroResp)}
+        <h3 class="full secao">PIX para receber dos clientes</h3>
+        ${campo('Chave PIX', 'pixChave', c.pixChave, 'text', 'placeholder="CNPJ, e-mail, telefone ou chave aleatória"')}
+        ${campo('Nome do recebedor (como está no banco)', 'pixNome', c.pixNome || c.empresa)}
+        ${campo('Cidade do recebedor', 'pixCidade', c.pixCidade || 'Campo Mourão')}
         <div class="form-acoes"><button class="btn" id="salvar-cfg">Salvar dados</button></div>
       </form></div>
     <div class="cartao"><h3>Ligações (vencimentos e prospecção)</h3>

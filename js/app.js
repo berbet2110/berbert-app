@@ -540,7 +540,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.5';
+const VERSAO_APP = '2026-12-03.6';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1305,7 +1305,7 @@ function paginaCliente(el, id) {
     return;
   }
   if (novo) abaCliente = 'dados';
-  const abas = [['dados', 'Dados do cliente'], ['anotacoes', 'Anotações'], ['historico', 'Histórico']];
+  const abas = [['dados', 'Dados do cliente'], ['anotacoes', 'Anotações'], ['iscas', 'Porta-iscas'], ['historico', 'Histórico']];
   el.innerHTML = `
     <div class="pagina-topo">
       <button class="btn sec peq" id="voltar">&lsaquo; Clientes</button>
@@ -1313,7 +1313,7 @@ function paginaCliente(el, id) {
       ${!novo && !clienteAtivo(c) ? '<span class="tag cinza">Inativo</span>' : ''}
     </div>
     <div class="abas" role="tablist">
-      ${abas.map(([v, r]) => `<button class="aba ${abaCliente === v ? 'ativa' : ''}" data-aba="${v}" role="tab" ${novo && v !== 'dados' ? 'disabled title="Salve o cliente primeiro"' : ''}>${r}${v === 'anotacoes' && !novo ? ` <span class="cont">${anotacoesAtivas(c).length}</span>` : ''}</button>`).join('')}
+      ${abas.map(([v, r]) => `<button class="aba ${abaCliente === v ? 'ativa' : ''}" data-aba="${v}" role="tab" ${novo && v !== 'dados' ? 'disabled title="Salve o cliente primeiro"' : ''}>${r}${v === 'anotacoes' && !novo ? ` <span class="cont">${anotacoesAtivas(c).length}</span>` : ''}${v === 'iscas' && !novo && ISCAS.ativos(c.iscas).length ? ` <span class="cont">${ISCAS.ativos(c.iscas).length}</span>` : ''}</button>`).join('')}
     </div>
     <section class="cartao" data-painel="dados" ${abaCliente === 'dados' ? '' : 'hidden'}>
       <form class="form" id="form-cliente">${camposCliente(c)}
@@ -1326,6 +1326,7 @@ function paginaCliente(el, id) {
     </section>
     ${novo ? '' : `
     <section class="cartao" data-painel="anotacoes" ${abaCliente === 'anotacoes' ? '' : 'hidden'}></section>
+    <section class="cartao" data-painel="iscas" ${abaCliente === 'iscas' ? '' : 'hidden'}></section>
     <section class="cartao" data-painel="historico" ${abaCliente === 'historico' ? '' : 'hidden'}>${historicoClienteHTML(c)}</section>`}`;
 
   const voltar = () => irPara('clientes');
@@ -1355,6 +1356,10 @@ function paginaCliente(el, id) {
       DB.remover('clientes', c.id);
       avisar('Cliente excluído.');
       irPara('clientes', true);
+    });
+    painelIscas($('[data-painel="iscas"]', el), c.id, () => {
+      const cont = $('[data-aba="iscas"] .cont', el);
+      if (cont) cont.textContent = ISCAS.ativos(DB.obter('clientes', c.id).iscas).length;
     });
     painelAnotacoes($('[data-painel="anotacoes"]', el), c.id, () => {
       const cont = $('[data-aba="anotacoes"] .cont', el);
@@ -2050,6 +2055,7 @@ function paginaOrcamento(el, id) {
       <h2>${novo ? 'Nova Ordem de Serviço' : `Nº ${o.numero} — ${esc(nomeCliente(o.clienteId))}`}</h2>
       ${novo ? '' : tag(statusOrc(o), STATUS_ORC) + tagAprovacao(o)}
       ${novo ? '' : `<div class="acoes" style="margin-left:auto">
+        ${ISCAS.ativos((DB.obter('clientes', o.clienteId) || {}).iscas).length ? '<button class="btn sec peq" id="iscas-orc">Porta-iscas</button>' : ''}
         <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
@@ -2152,6 +2158,8 @@ function paginaOrcamento(el, id) {
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
   $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
+  const btIscas = $('#iscas-orc', el);
+  if (btIscas) btIscas.addEventListener('click', () => janelaMonitoramento(o.id));
   // Abrir a ordem marca a resposta do cliente como vista (some do sininho).
   if (o.aprovacao && !o.aprovacao.vista) { DB.salvarItem('orcamentos', { id: o.id, aprovacao: { ...o.aprovacao, vista: true } }); atualizarNotificacoes(); }
   $('#imp-faes', el).addEventListener('click', () => imprimirFAES(DB.obter('orcamentos', o.id)));

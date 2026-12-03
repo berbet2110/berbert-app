@@ -122,6 +122,12 @@
         <label class="campo">Observações<textarea name="observacoes" rows="3">${esc(v.observacoes || '')}</textarea></label>
       </section>
 
+      ${(c.iscas || []).length ? `<section class="cartao" id="sec-iscas">
+        <h2>Monitoramento de porta-iscas</h2>
+        <p class="ajuda">Marque a situação de cada ponto e se a isca foi trocada.</p>
+        ${ISCAS.grade(c.iscas, v.iscas)}
+      </section>` : ''}
+
       <section class="cartao">
         <h2>5. Assinatura do cliente</h2>
         <p class="ajuda">O cliente declara que recebeu a relação de medidas preventivas, cópia das licenças sanitária e ambiental
@@ -206,8 +212,10 @@
       return { id: b.dataset.produto, nome: p.nome, diluente: p.diluente,
         quantidade: $('[name=quantidade]', b).value.trim(), local: $('[name=local]', b).value.trim(), lote: $('[name=lote]', b).value.trim() };
     });
+    if ((c.iscas || []).length) dados.iscas = ISCAS.ler(form, c.iscas);
     return dados;
   };
+  ISCAS.ligar(form);
   // Guarda o rascunho a cada alteração.
   form.addEventListener('input', () => { try { localStorage.setItem(chaveRascunho, JSON.stringify(ler())); } catch { /* sem armazenamento */ } });
   form.addEventListener('change', () => { try { localStorage.setItem(chaveRascunho, JSON.stringify(ler())); } catch { /* sem armazenamento */ } });
@@ -222,6 +230,8 @@
     if (!dados.tecnicoNome) { avisar('Digite o nome do técnico.', true); form.tecnicoNome.focus(); return; }
     if (!assTecnico.assinou()) { avisar('Falta a assinatura do técnico.', true); assTecnico.caixa.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (!dados.produtos.length && !confirm('Nenhum produto foi marcado. Enviar mesmo assim?')) return;
+    if ((c.iscas || []).length && dados.iscas.length < ISCAS.ativos(c.iscas).length
+      && !confirm(`Faltam ${ISCAS.ativos(c.iscas).length - dados.iscas.length} porta-isca(s) sem situação marcada. Enviar mesmo assim?`)) return;
     dados.assinatura = assCliente.png();
     dados.assinaturaTecnico = assTecnico.png();
     dados.enviadoPor = 'link do técnico';

@@ -555,3 +555,15 @@ td.num, th.num { text-align: right; }
 .aprov-resultado { margin-top: 14px; padding: 14px; border-radius: 8px; font-size: 15px; }
 .aprov-resultado.ok { background: #dff3e8; color: #1f5a12; }
 .aprov-resultado.nao { background: #fdecea; color: #8e2a20; }
+
+/* Monitoramento de porta-iscas */
+.iscas-grade { display: grid; gap: 6px; }
+.iscas-atalhos { margin-bottom: 4px; }
+.isca-linha { display: grid; grid-template-columns: 1fr 170px auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--borda); }
+.isca-nome small { display: block; color: var(--suave); font-size: 12px; }
+.isca-linha select { padding: 8px; border: 1px solid var(--borda); border-radius: 7px; background: var(--cartao); color: var(--texto); font: inherit; }
+.isca-troca { font-size: 13px; display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+@media (max-width: 560px) { .isca-linha { grid-template-columns: 1fr 1fr; } .isca-nome { grid-column: 1 / -1; } }
+.doc .iscas-matriz td, .doc .iscas-matriz th { text-align: center; padding: 3px 4px; font-size: 11px; }
+.doc .iscas-matriz td:first-child, .doc .iscas-matriz th:first-child { text-align: left; }
+.iscas-cel-parcial { background: #fff3cd; } .iscas-cel-total { background: #f8d7da; } .iscas-cel-falha { background: #e2e3e5; }

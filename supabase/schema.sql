@@ -197,7 +197,10 @@ as $fn$
         'codigo', cli.dados -> 'codigo', 'nome', cli.dados -> 'nome', 'fantasia', cli.dados -> 'fantasia',
         'documento', cli.dados -> 'documento', 'endereco', cli.dados -> 'endereco', 'bairro', cli.dados -> 'bairro',
         'cidade', cli.dados -> 'cidade', 'cep', cli.dados -> 'cep', 'telefone', cli.dados -> 'telefone',
-        'contato', cli.dados -> 'contato') from cli),
+        'contato', cli.dados -> 'contato',
+        'iscas', (select coalesce(jsonb_agg(i order by (i ->> 'numero')::int), '[]'::jsonb)
+          from jsonb_array_elements(case when jsonb_typeof(cli.dados -> 'iscas') = 'array' then cli.dados -> 'iscas' else '[]'::jsonb end) i
+          where coalesce((i ->> 'ativo')::boolean, true))) from cli),
     'empresa', (select jsonb_build_object('empresa', emp.valor -> 'empresa', 'telefone', emp.valor -> 'telefone',
         'telefoneIntoxicacao', emp.valor -> 'telefoneIntoxicacao') from emp),
     'produtos', coalesce((select jsonb_agg(prod) from cat, jsonb_array_elements(coalesce(cat.valor -> 'produtos', '[]'::jsonb)) prod

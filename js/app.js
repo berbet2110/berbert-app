@@ -433,22 +433,35 @@ function alertasContas() {
 const TEXTO_ALERTA = { amanha: 'Vence amanhã', hoje: 'Vence hoje', vencida: 'Vencida' };
 const COR_ALERTA = { amanha: 'amarelo', hoje: 'laranja', vencida: 'vermelho' };
 
+// Orçamentos que o cliente aprovou ou recusou pelo link e que ninguém abriu ainda (últimos 15 dias).
+const respostasOrcamentos = () => DB.listar('orcamentos')
+  .filter((o) => o.aprovacao && o.aprovacao.em && !o.aprovacao.vista && Date.now() - new Date(o.aprovacao.em) < 15 * 864e5)
+  .sort((a, b) => b.aprovacao.em.localeCompare(a.aprovacao.em));
 function atualizarNotificacoes() {
   const caixa = $('#notif');
-  if (!DB.perfil() || !DB.pode('financeiro')) { caixa.hidden = true; return; }
+  const verFin = DB.perfil() && DB.pode('financeiro'), verOrc = DB.perfil() && DB.pode('orcamentos');
+  if (!verFin && !verOrc) { caixa.hidden = true; return; }
   caixa.hidden = false;
-  const alertas = alertasContas();
-  $('#notif-btn').innerHTML = icone('sino') + (alertas.length ? `<span class="notif-badge">${alertas.length > 99 ? '99+' : alertas.length}</span>` : '');
+  const alertas = verFin ? alertasContas() : [];
+  const respostas = verOrc ? respostasOrcamentos() : [];
+  const total = alertas.length + respostas.length;
+  $('#notif-btn').innerHTML = icone('sino') + (total ? `<span class="notif-badge">${total > 99 ? '99+' : total}</span>` : '');
   const permissao = 'Notification' in window ? Notification.permission : 'indisponivel';
   $('#notif-painel').innerHTML = `
-    <div class="notif-cab">Contas a pagar</div>
+    ${respostas.length ? `<div class="notif-cab">Respostas de orçamentos</div>
+      ${respostas.map((o) => `<button class="notif-item" data-orc="${o.id}">
+        <span class="tag ${o.aprovacao.decisao === 'aprovado' ? 'verde' : 'vermelho'}">${o.aprovacao.decisao === 'aprovado' ? 'Aprovado' : 'Recusado'}</span>
+        <b>Nº ${o.numero} — ${esc(nomeCliente(o.clienteId))}</b>
+        <small>por ${esc(o.aprovacao.nome)} em ${dataBR(o.aprovacao.em.slice(0, 10))}${o.aprovacao.obs ? ' · ' + esc(o.aprovacao.obs) : ''}</small>
+      </button>`).join('')}` : ''}
+    ${verFin ? `<div class="notif-cab">Contas a pagar</div>
     ${alertas.length ? alertas.map(({ f, quando }) => `<button class="notif-item" data-conta="${f.id}">
         <span class="tag ${COR_ALERTA[quando]}">${TEXTO_ALERTA[quando]}</span>
         <b>${esc(f.descricao)}</b>
         <small>${moeda(f.valor)} · vencimento ${dataBR(f.vencimento)}</small>
-      </button>`).join('') : '<div class="notif-vazio">Nenhuma conta vencida ou vencendo hoje e amanhã.</div>'}
+      </button>`).join('') : '<div class="notif-vazio">Nenhuma conta vencida ou vencendo hoje e amanhã.</div>'}` : ''}
     <div class="notif-rodape">
-      <button class="btn sec peq" id="notif-ver">Ver contas a pagar</button>
+      ${verFin ? '<button class="btn sec peq" id="notif-ver">Ver contas a pagar</button>' : ''}
       ${permissao === 'default' ? '<button class="btn peq" id="notif-ativar">Ativar avisos neste aparelho</button>' : ''}
       ${permissao === 'denied' ? '<span class="ajuda" style="margin:0">Avisos bloqueados no navegador. Libere nas configurações do site.</span>' : ''}
     </div>`;
@@ -472,6 +485,8 @@ $('#notif-painel').addEventListener('click', async (e) => {
     if (Notification.permission === 'granted') avisar('Pronto! Este aparelho vai avisar das contas a vencer.');
     return;
   }
+  const orc = e.target.closest('[data-orc]');
+  if (orc) { $('#notif-painel').hidden = true; irPara('orcamento/' + orc.dataset.orc); return; }
   if (e.target.closest('#notif-ver') || e.target.closest('[data-conta]')) abrirContasAPagar();
 });
 document.addEventListener('click', (e) => {
@@ -523,7 +538,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.3';
+const VERSAO_APP = '2026-12-03.4';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1652,7 +1667,7 @@ function orcamentos(el) {
         return `<tr><td><a href="#" class="link-cliente" data-acao="editar" data-id="${o.id}">${o.numero}</a>${o.execucao && o.execucao.enviadoEm ? ' <span class="tag verde" title="Técnico enviou a execução">assinada</span>' : ''}</td><td>${o.data ? dataBR(o.data) : '—'}</td>
         <td>${c ? `${c.codigo ? `<span class="cod-col">${esc(c.codigo)}</span> ` : ''}${esc(c.nome)}` : '—'}</td>
         <td>${esc(o.vendedor || '')}</td>
-        <td class="num">${moeda(totalOrcamento(o))}</td><td>${tag(statusOrc(o), STATUS_ORC)}</td>
+        <td class="num">${moeda(totalOrcamento(o))}</td><td>${tag(statusOrc(o), STATUS_ORC)}${tagAprovacao(o)}</td>
         <td><div class="acoes">
           <button class="btn peq" data-acao="imprimir" data-id="${o.id}">Imprimir FAES</button>
           ${agendar && statusOrc(o) === 'em_execucao' ? `<button class="btn sec peq" data-acao="agendar" data-id="${o.id}">Agendar</button>` : ''}
@@ -1972,6 +1987,40 @@ function opcoesColaborador(sel, funcao) {
   return '<option value="">— selecione —</option>' + comFuncao.map(op).join('')
     + (outros.length && comFuncao.length ? `<optgroup label="Outros colaboradores">${outros.map(op).join('')}</optgroup>` : outros.map(op).join(''));
 }
+function linkAprovacao(o) {
+  return new URL('aprovar.html?t=' + o.tokenCliente, location.href.split('#')[0]).href;
+}
+const tagAprovacao = (o) => (o.aprovacao && o.aprovacao.decisao
+  ? `<span class="tag ${o.aprovacao.decisao === 'aprovado' ? 'verde' : 'vermelho'}" title="${esc(o.aprovacao.nome)} em ${dataBR(String(o.aprovacao.em).slice(0, 10))}">${o.aprovacao.decisao === 'aprovado' ? 'Aprovado pelo cliente' : 'Recusado pelo cliente'}</span>` : '');
+// Link para o cliente ver o orçamento e aprovar ou recusar (aprovar.html). Gera o link na primeira vez.
+function janelaAprovacao(id) {
+  let o = DB.obter('orcamentos', id);
+  if (!o.tokenCliente) {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    o = DB.salvarItem('orcamentos', { id, tokenCliente: Array.from(bytes, (v) => v.toString(16).padStart(2, '0')).join('') });
+  }
+  const cli = DB.obter('clientes', o.clienteId) || {};
+  const link = linkAprovacao(o);
+  const ap = o.aprovacao;
+  abrirModal(`Aprovação do orçamento nº ${o.numero}`, `<div class="form">
+      ${ap ? `<p class="full">${tagAprovacao(o)} por <b>${esc(ap.nome)}</b> em ${dataBR(String(ap.em).slice(0, 10))}${ap.obs ? `<br>Observação: ${esc(ap.obs)}` : ''}</p>`
+        : '<p class="ajuda full">Envie o link para o cliente. Ele vê os serviços e o total e clica em <b>Aprovar</b> ou <b>Recusar</b>; a resposta aparece no sininho.</p>'}
+      <label class="full">Link do cliente<input readonly id="link-aprov" value="${esc(link)}"></label>
+      <div class="form-acoes"><button type="button" class="btn sec" id="aprov-copiar">Copiar link</button>
+        <button type="button" class="btn whats" id="aprov-whats">Enviar pelo WhatsApp</button></div></div>`, (raiz) => {
+    $('#aprov-copiar', raiz).addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(link); } catch { $('#link-aprov', raiz).select(); document.execCommand('copy'); }
+      avisar('Link copiado.');
+    });
+    $('#aprov-whats', raiz).addEventListener('click', () => {
+      const msg = `Olá${cli.contato || cli.nome ? ', ' + (cli.contato || cli.nome) : ''}! Segue o orçamento nº ${o.numero} da ${DB.config().empresa || 'Dedetizadora Berbert'}, no valor de ${moeda(totalOrcamento(o))}. Para ver os detalhes e aprovar, acesse: ${link}`;
+      const fones = extrairTelefones(cli.telefone);
+      const cel = fones.find((f) => f.numero.length === 11) || fones[0];
+      window.open(cel ? linkWhats(cel.numero, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    });
+  });
+}
+
 function linkTecnico(o) {
   return new URL('os.html?t=' + o.tokenTecnico, location.href.split('#')[0]).href;
 }
@@ -1993,8 +2042,9 @@ function paginaOrcamento(el, id) {
     <div class="pagina-topo">
       <button class="btn sec peq" id="voltar">&lsaquo; Ordens de Serviço</button>
       <h2>${novo ? 'Nova Ordem de Serviço' : `Nº ${o.numero} — ${esc(nomeCliente(o.clienteId))}`}</h2>
-      ${novo ? '' : tag(statusOrc(o), STATUS_ORC)}
+      ${novo ? '' : tag(statusOrc(o), STATUS_ORC) + tagAprovacao(o)}
       ${novo ? '' : `<div class="acoes" style="margin-left:auto">
+        <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
@@ -2094,6 +2144,9 @@ function paginaOrcamento(el, id) {
   });
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
+  $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
+  // Abrir a ordem marca a resposta do cliente como vista (some do sininho).
+  if (o.aprovacao && !o.aprovacao.vista) { DB.salvarItem('orcamentos', { id: o.id, aprovacao: { ...o.aprovacao, vista: true } }); atualizarNotificacoes(); }
   $('#imp-faes', el).addEventListener('click', () => imprimirFAES(DB.obter('orcamentos', o.id)));
   painelExecucao($('[data-painel="execucao"]', el), o.id);
 }

@@ -333,7 +333,7 @@ async function documentoCertificado(l) {
       ${(l.produtos || []).length ? `<table class="cert-produtos"><thead><tr><th>GRUPO QUÍMICO</th><th>NOME COMUM</th><th>ANTÍDOTO</th><th>REG.MINISTÉRIO DA SAÚDE</th><th>EMERGÊNCIA</th></tr></thead>
         <tbody>${l.produtos.map((p) => `<tr><td>${esc(p.grupo)}</td><td>${esc(p.nome)}</td><td>${esc(p.antidoto)}</td><td>${esc(p.registro)}</td><td>${esc(p.emergencia)}</td></tr>`).join('')}</tbody></table>` : ''}
       <div class="cert-rodape">
-        <div class="cert-resp">${esc(l.responsavel)}${l.cargo ? `<br>${esc(l.cargo)}` : ''}${l.registro ? `<br>${esc(l.registro)}` : ''}</div>
+        <div class="cert-resp">${DB.config().assinaturaRT ? `<img class="cert-assinatura" src="${esc(DB.config().assinaturaRT)}" alt="">` : ''}${esc(l.responsavel)}${l.cargo ? `<br>${esc(l.cargo)}` : ''}${l.registro ? `<br>${esc(l.registro)}` : ''}</div>
         <div class="cert-empresa">${l.site ? `<div class="cert-site">${esc(l.site)}</div>` : ''}${linhas(l.rodape).map(esc).join('<br>')}</div>
       </div>
     </div>

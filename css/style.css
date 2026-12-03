@@ -522,6 +522,10 @@ td.num, th.num { text-align: right; }
 .doc .cert-produtos th { padding-bottom: .6mm; font-size: inherit; color: inherit; }
 .cert-rodape { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; }
 .cert-resp { font-size: 10pt; line-height: 1.35; }
+.cert-assinatura { display: block; height: 14mm; width: auto; margin: 0 0 1mm -2mm; }
+.assinatura-cfg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.assinatura-cfg > span { width: 100%; font-size: 13px; }
+#assin-previa img { height: 56px; background: #fff; border: 1px solid var(--borda); border-radius: 6px; padding: 4px; }
 .cert-empresa { width: 74mm; font-size: 9pt; line-height: 1.35; }
 .cert-site { margin-bottom: 4mm; }
 @media print { body.imprimindo #impressao .cert-pg { page-break-after: avoid; } }

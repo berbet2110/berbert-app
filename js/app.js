@@ -540,7 +540,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.7';
+const VERSAO_APP = '2026-12-03.8';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -3046,6 +3046,29 @@ async function painelCertificado(caixa) {
   try { desenhar((await DB.fiscal('certificado-info')).certificado); } catch (err) { desenhar(null, 'Não foi possível consultar o certificado: ' + err.message); }
 }
 
+// Imagem da assinatura: reduz para no máximo 600 px de largura e deixa o fundo branco transparente.
+function imagemAssinatura(arq) {
+  return new Promise((ok, falha) => {
+    const img = new Image();
+    img.onload = () => {
+      const esc_ = Math.min(1, 600 / img.width);
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * esc_); cv.height = Math.round(img.height * esc_);
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      const d = ctx.getImageData(0, 0, cv.width, cv.height);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const claro = (d.data[i] + d.data[i + 1] + d.data[i + 2]) / 3;
+        if (claro > 225) d.data[i + 3] = 0;
+      }
+      ctx.putImageData(d, 0, 0);
+      URL.revokeObjectURL(img.src);
+      ok(cv.toDataURL('image/png'));
+    };
+    img.onerror = () => falha(new Error('arquivo de imagem inválido'));
+    img.src = URL.createObjectURL(arq);
+  });
+}
 function configuracoes(el) {
   const c = DB.config();
   el.innerHTML = `
@@ -3066,6 +3089,10 @@ function configuracoes(el) {
         ${campo('Endereço', 'endereco', c.endereco, 'text', 'full')}
         ${campo('Responsável técnico', 'responsavelTecnico', c.responsavelTecnico)}
         ${campo('Registro do responsável (CRQ/CRBio)', 'registroResp', c.registroResp)}
+        <div class="full assinatura-cfg"><span>Assinatura do responsável técnico (sai no certificado)</span>
+          <div id="assin-previa">${c.assinaturaRT ? `<img src="${esc(c.assinaturaRT)}" alt="Assinatura">` : '<small>Nenhuma assinatura cadastrada.</small>'}</div>
+          <label class="btn sec peq">Enviar imagem da assinatura<input type="file" id="assin-arquivo" accept="image/*" hidden></label>
+          ${c.assinaturaRT ? '<button type="button" class="btn sec peq perigo-texto" id="assin-remover">Remover</button>' : ''}</div>
         <h3 class="full secao">PIX para receber dos clientes</h3>
         ${campo('Chave PIX — serviços COM nota fiscal', 'pixChave', c.pixChave, 'text', 'placeholder="CNPJ, e-mail, telefone ou chave aleatória"')}
         ${campo('Chave PIX — serviços SEM nota fiscal', 'pixChaveSemNF', c.pixChaveSemNF, 'text', 'placeholder="Ex.: e-mail"')}
@@ -3100,6 +3127,21 @@ function configuracoes(el) {
       await DB.salvarConfig(dados);
       avisar('Dados da empresa salvos.');
     });
+  });
+  $('#assin-arquivo', el).addEventListener('change', async (e) => {
+    const arq = e.target.files[0];
+    if (!arq) return;
+    try {
+      await DB.salvarConfig({ assinaturaRT: await imagemAssinatura(arq) });
+      avisar('Assinatura salva. Ela já sai nos certificados.');
+      configuracoes(el);
+    } catch (err) { avisar('Não foi possível usar essa imagem: ' + err.message, 'erro'); }
+  });
+  const rmAssin = $('#assin-remover', el);
+  if (rmAssin) rmAssin.addEventListener('click', async () => {
+    if (!confirmar('Remover a assinatura dos certificados?')) return;
+    await DB.salvarConfig({ assinaturaRT: '' });
+    configuracoes(el);
   });
   $('#form-lig', el).addEventListener('submit', (e) => {
     e.preventDefault();

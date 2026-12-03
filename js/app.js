@@ -265,7 +265,7 @@ function cabecalhoDoc() {
   const c = DB.config();
   return `<div class="doc-topo">
     <div><img src="img/logo-escura.webp" alt="Berbert Pest Control" class="doc-logo">
-      <div class="dados">${esc(c.empresa || 'Dedetizadora Berbert')}${c.cnpj ? ' — CNPJ: ' + esc(c.cnpj) : ''}${c.licenca ? '<br>Licença Sanitária: ' + esc(c.licenca) : ''}${c.alvara ? ' — Alvará: ' + esc(c.alvara) : ''}</div></div>
+      <div class="dados">${esc(c.empresa || 'Dedetizadora Berbert')}${c.cnpj ? '<br>CNPJ: ' + esc(c.cnpj) : ''}${c.licenca ? '<br>Licença Sanitária: ' + esc(c.licenca) : ''}${c.alvara ? ' — Alvará: ' + esc(c.alvara) : ''}${c.licencaAmbiental ? '<br>Licença Ambiental: ' + esc(c.licencaAmbiental) : ''}</div></div>
     <div class="dados" style="text-align:right">${esc(c.endereco || '')}<br>${esc(c.telefone || '')}<br>${esc(c.email || '')}</div>
   </div>`;
 }
@@ -556,7 +556,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.9';
+const VERSAO_APP = '2026-12-03.10';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });

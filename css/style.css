@@ -354,7 +354,8 @@ td.num, th.num { text-align: right; }
 /* Impressão (orçamentos e laudos) */
 #impressao { display: none; }
 @media print {
-  body.imprimindo #app, body.imprimindo .modal-fundo { display: none !important; }
+  body.imprimindo > :not(#impressao) { display: none !important; }
+  body.imprimindo { margin: 0; padding: 0; }
   body.imprimindo #impressao { display: block; }
   body { background: #fff; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

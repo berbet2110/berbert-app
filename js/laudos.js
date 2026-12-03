@@ -30,7 +30,7 @@ const CERT_PADRAO = {
   ],
   responsavel: 'RICARDO MANOEL PEDROSO', cargo: 'Engenheiro Agrônomo | Responsável Técnico', registro: 'CREA PR 92.425/D',
   site: 'berbertpestcontrol.com.br',
-  rodape: 'CNPJ:04.608.408/0001-29 | IE 90487454-04\nRua Panambi, 3166 Jardim Cidade Alta II\nCampo Mourão - PR CEP 87303-230',
+  rodape: 'CNPJ:04.608.480/0001-29 | IE 90487454-04\nRua Panambi, 3166 Jardim Cidade Alta II\nCampo Mourão - PR CEP 87307-822',
 };
 const COLS_CERT = [
   { nome: 'grupo', rotulo: 'Grupo químico', largura: '20%' }, { nome: 'nome', rotulo: 'Nome comum', largura: '20%' },
@@ -300,10 +300,10 @@ function formCertificado(el, l) {
 // Data por extenso: "02 de Dezembro de 2023".
 const MESES_EXTENSO = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const dataExtenso = (iso) => (iso ? `${iso.slice(8, 10)} de ${MESES_EXTENSO[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}` : '');
-// Licenças do topo do certificado: sempre as de Configurações (vigilância sanitária e ambiental).
+// Licenças do topo do certificado: sempre as de Configurações (vigilância sanitária, alvará e ambiental).
 function licencasCertificado() {
   const c = DB.config();
-  return [c.licenca && `Nº LICENÇA SANITÁRIA ${c.licenca}`, c.licencaAmbiental && `Nº LICENÇA SANITÁRIA AMBIENTAL ${c.licencaAmbiental}`].filter(Boolean);
+  return [c.licenca && `Nº LICENÇA SANITÁRIA ${c.licenca}`, c.alvara && `Nº ALVARÁ ${c.alvara}`, c.licencaAmbiental && `Nº LICENÇA SANITÁRIA AMBIENTAL ${c.licencaAmbiental}`].filter(Boolean);
 }
 async function documentoCertificado(l) {
   const cli = DB.obter('clientes', l.clienteId) || {};

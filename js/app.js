@@ -249,7 +249,7 @@ function cabecalhoDoc() {
   const c = DB.config();
   return `<div class="doc-topo">
     <div><img src="img/logo-escura.webp" alt="Berbert Pest Control" class="doc-logo">
-      <div class="dados">${esc(c.empresa || 'Dedetizadora Berbert')}${c.cnpj ? ' — CNPJ: ' + esc(c.cnpj) : ''}${c.licenca ? '<br>Licença Sanitária: ' + esc(c.licenca) : ''}</div></div>
+      <div class="dados">${esc(c.empresa || 'Dedetizadora Berbert')}${c.cnpj ? ' — CNPJ: ' + esc(c.cnpj) : ''}${c.licenca ? '<br>Licença Sanitária: ' + esc(c.licenca) : ''}${c.alvara ? ' — Alvará: ' + esc(c.alvara) : ''}</div></div>
     <div class="dados" style="text-align:right">${esc(c.endereco || '')}<br>${esc(c.telefone || '')}<br>${esc(c.email || '')}</div>
   </div>`;
 }
@@ -540,7 +540,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.6';
+const VERSAO_APP = '2026-12-03.7';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2058,6 +2058,7 @@ function paginaOrcamento(el, id) {
         ${ISCAS.ativos((DB.obter('clientes', o.clienteId) || {}).iscas).length ? '<button class="btn sec peq" id="iscas-orc">Porta-iscas</button>' : ''}
         <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
+        <button class="btn sec peq" id="rec-orc">Recomendações</button>
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
     </div>
@@ -2158,6 +2159,7 @@ function paginaOrcamento(el, id) {
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
   $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
+  $('#rec-orc', el).addEventListener('click', () => imprimirRecomendacoes(DB.obter('orcamentos', o.id) || o));
   const btIscas = $('#iscas-orc', el);
   if (btIscas) btIscas.addEventListener('click', () => janelaMonitoramento(o.id));
   // Abrir a ordem marca a resposta do cliente como vista (some do sininho).
@@ -3055,7 +3057,8 @@ function configuracoes(el) {
         ${campo('Nome da empresa', 'empresa', c.empresa || 'Dedetizadora Berbert', 'text', 'full')}
         ${campo('CNPJ', 'cnpj', c.cnpj)}
         ${campo('Inscrição estadual (IE)', 'ie', c.ie)}
-        ${campo('Licença sanitária / alvará', 'licenca', c.licenca)}
+        ${campo('Licença sanitária', 'licenca', c.licenca)}
+        ${campo('Alvará', 'alvara', c.alvara)}
         ${campo('Licença ambiental', 'licencaAmbiental', c.licencaAmbiental)}
         ${campo('Telefone em caso de intoxicação', 'telefoneIntoxicacao', c.telefoneIntoxicacao || '0800-771-3733')}
         ${campo('Telefone', 'telefone', c.telefone)}

@@ -65,7 +65,7 @@ const FAES = (() => {
           <img src="img/logo-escura.webp" alt="" class="faes-logo">
           <div><b>${esc(e.empresa || 'DEDETIZADORA BERBERT LTDA')}</b><br>
             CNPJ: ${esc(e.cnpj || '')}${e.ie ? ' | IE: ' + esc(e.ie) : ''}<br>${esc(e.endereco || '')}<br>${esc(e.telefone || '')}<br>
-            <b>Licença Sanitária:</b> ${esc(e.licenca || '')} &nbsp; <b>Licença Ambiental:</b> ${esc(e.licencaAmbiental || '')}</div>
+            <b>Licença Sanitária:</b> ${esc(e.licenca || '')} &nbsp; ${e.alvara ? `<b>Alvará:</b> ${esc(e.alvara)} &nbsp; ` : ''}<b>Licença Ambiental:</b> ${esc(e.licencaAmbiental || '')}</div>
         </div>
         <div class="faes-cliente">
           <div><b>Dados do Cliente</b> &nbsp; CNPJ/CPF: <b>${esc(c.documento || '')}</b> &nbsp; I.E./R.G.: ${esc(c.ie || '')}</div>

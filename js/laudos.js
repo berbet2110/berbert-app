@@ -18,7 +18,6 @@ const GARANTIAS = [[30, '30 dias'], [60, '60 dias'], [90, '90 dias'], [120, '120
 
 // Certificado no modelo Berbert (folha deitada). Estes são os textos iniciais; o administrador pode salvar outros como padrão.
 const CERT_PADRAO = {
-  licencas: 'Nº LICENÇA SANITÁRIA 238/2024\nNº LICENÇA SANITÁRIA AMBIENTAL 290638',
   abertura: 'Certificamos para os devidos fins que a empresa contratada DEDETIZADORA BERBERT LTDA-ME executou nesta unidade os serviços descritos abaixo.',
   servicos: "Serviço de Limpeza de Caixas D'água\nDedetização e Desratização",
   normas: 'Nosso trabalho segue as normas do sistema de qualidade aparente, GMP, ISO e HACCP com produtos licenciados pela divisão nacional de vigilância e saneantes domissanitários, conforme legislação vigente.',
@@ -254,7 +253,7 @@ function formCertificado(el, l) {
       ${campo('Formação / cargo', 'cargo', x.cargo)}
       ${campo('Registro (CREA, CRQ...)', 'registro', x.registro)}
       <h3 class="full secao">Dados da empresa no certificado</h3>
-      ${campo('Licenças (topo da folha)', 'licencas', x.licencas, 'textarea', 'full')}
+      <p class="ajuda full" style="margin:0">As licenças do topo da folha (vigilância sanitária e ambiental) vêm de <b>Configurações</b>.</p>
       ${campo('Site', 'site', x.site)}
       ${campo('Rodapé (CNPJ, IE e endereço)', 'rodape', x.rodape, 'textarea', 'full')}
       ${DB.perfil().admin ? '<label class="check full"><input type="checkbox" name="salvarPadrao"> Usar estes textos, produtos e dados como padrão nos próximos certificados</label>' : ''}
@@ -279,7 +278,7 @@ function formCertificado(el, l) {
     return { tipo: 'certificado', clienteId: d.clienteId, data: d.data, vencimento: d.vencimento,
       contratanteNome: d.contratanteNome, contratanteDoc: d.contratanteDoc, contratanteEndereco: d.contratanteEndereco,
       abertura: d.abertura, servicos: d.servicos, normas: d.normas, produtos: lerLinhas(form, COLS_CERT),
-      responsavel: d.responsavel, cargo: d.cargo, registro: d.registro, licencas: d.licencas, site: d.site, rodape: d.rodape,
+      responsavel: d.responsavel, cargo: d.cargo, registro: d.registro, site: d.site, rodape: d.rodape,
       salvarPadrao: d.salvarPadrao };
   };
   $('#previa', el).addEventListener('click', async () => imprimir(await documentoCertificado({ numero: l ? l.numero : '', ...ler() })));
@@ -289,8 +288,8 @@ function formCertificado(el, l) {
     const { salvarPadrao, ...dados } = ler();
     enviando($('#salvar', el), async () => {
       if (salvarPadrao) {
-        const { licencas, abertura, servicos, normas, produtos, responsavel, cargo, registro, site, rodape } = dados;
-        await DB.salvarConfig({ certificado: { licencas, abertura, servicos, normas, produtos, responsavel, cargo, registro, site, rodape } });
+        const { abertura, servicos, normas, produtos, responsavel, cargo, registro, site, rodape } = dados;
+        await DB.salvarConfig({ certificado: { abertura, servicos, normas, produtos, responsavel, cargo, registro, site, rodape } });
       }
       await salvarLaudo(dados, l, l ? l.id : DB.novoId());
       avisar('Certificado salvo.');
@@ -301,6 +300,11 @@ function formCertificado(el, l) {
 // Data por extenso: "02 de Dezembro de 2023".
 const MESES_EXTENSO = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const dataExtenso = (iso) => (iso ? `${iso.slice(8, 10)} de ${MESES_EXTENSO[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}` : '');
+// Licenças do topo do certificado: sempre as de Configurações (vigilância sanitária e ambiental).
+function licencasCertificado() {
+  const c = DB.config();
+  return [c.licenca && `Nº LICENÇA SANITÁRIA ${c.licenca}`, c.licencaAmbiental && `Nº LICENÇA SANITÁRIA AMBIENTAL ${c.licencaAmbiental}`].filter(Boolean);
+}
 async function documentoCertificado(l) {
   const cli = DB.obter('clientes', l.clienteId) || {};
   const nome = l.contratanteNome || cli.nome || '';
@@ -318,7 +322,7 @@ async function documentoCertificado(l) {
     <div class="cert-titulo">Certificado</div>
     <div class="cert-conteudo">
       <div class="cert-topo"><img src="img/logo-escura.webp" alt="Berbert Pest Control" class="cert-logo">
-        <div class="cert-licencas">${linhas(l.licencas).map(esc).join('<br>')}</div></div>
+        <div class="cert-licencas">${licencasCertificado().map(esc).join('<br>')}</div></div>
       <div class="cert-texto">
         <p class="cert-abertura">${esc(l.abertura)}</p>
         <ul class="cert-servicos">${linhas(l.servicos).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>

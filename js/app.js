@@ -175,7 +175,6 @@ const ICONES = {
   senha: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   seta: '<path d="m18 15-6-6-6 6"/>',
-  estoque: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
   relatorios: '<path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/>',
   posatendimento: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
 };
@@ -294,7 +293,6 @@ const ROTAS = [
   // Página de um laudo: 'laudo/<id>', 'laudo/novo' (dedetização) ou 'laudo/novo-caixa' (caixa d'água).
   { rota: 'laudo', titulo: 'Laudo', modulo: 'laudos', fn: paginaLaudo, foraDoMenu: true, menu: 'laudos' },
   { rota: 'financeiro', titulo: 'Financeiro', modulo: 'financeiro', fn: financeiro },
-  { rota: 'estoque', titulo: 'Estoque', modulo: 'estoque', fn: estoque },
   { rota: 'posatendimento', titulo: 'Pós-atendimento', modulo: 'orcamentos', fn: posatendimento },
   { rota: 'relatorios', titulo: 'Relatórios', modulo: 'relatorios', fn: relatorios },
   { rota: 'ligacoes', titulo: 'Ligações', modulo: 'ligacoes', fn: ligacoes },
@@ -562,7 +560,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.5';
+const VERSAO_APP = '2026-12-06.6';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2084,7 +2082,6 @@ function paginaOrcamento(el, id) {
         <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
         <button class="btn sec peq" id="rec-orc">Recomendações</button>
-        ${DB.pode('estoque') && !DB.tabelaFaltando('estoque') ? '<button class="btn sec peq" id="baixa-orc">Baixa de estoque</button>' : ''}
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
     </div>
@@ -2183,8 +2180,6 @@ function paginaOrcamento(el, id) {
     irPara('orcamentos', true);
   });
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
-  const btBaixa = $('#baixa-orc', el);
-  if (btBaixa) btBaixa.addEventListener('click', () => janelaBaixaEstoque(o.id));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
   $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
   $('#rec-orc', el).addEventListener('click', () => imprimirRecomendacoes(DB.obter('orcamentos', o.id) || o));
@@ -2506,13 +2501,9 @@ function pendenciasColab(id) {
   if (p.length) return '<span class="tag amarelo">Vence em breve</span>';
   return c.asoValidade || (c.treinamentos || []).length ? '<span class="tag verde">Em dia</span>' : '';
 }
-// Avisos do painel: estoque, funcionários e pós-atendimento.
+// Avisos do painel: funcionários e pós-atendimento.
 function avisosPainel() {
   const linhas = [];
-  const est = typeof alertasEstoque === 'function' ? alertasEstoque() : { vencidos: [], vencendo: [], abaixo: [] };
-  const partes = [est.vencidos.length && `${est.vencidos.length} lote(s) vencido(s) com saldo`, est.vencendo.length && `${est.vencendo.length} lote(s) vencendo em ${DIAS_AVISO_VALIDADE} dias`,
-    est.abaixo.length && `${est.abaixo.length} produto(s) abaixo do mínimo`].filter(Boolean);
-  if (partes.length) linhas.push([`<b>Estoque:</b> ${partes.join(', ')}.`, 'estoque', 'Ver estoque', est.vencidos.length > 0]);
   if (DB.perfil() && DB.perfil().admin) {
     const f = pendenciasFuncionarios();
     if (f.length) linhas.push([`<b>Funcionários:</b> ${f.slice(0, 3).map((x) => `${esc(x.o)} de ${esc(x.c.nome.split(' ')[0])} ${x.vencido ? 'vencido' : 'vence'} em ${dataBR(x.data)}`).join('; ')}${f.length > 3 ? ` e mais ${f.length - 3}` : ''}.`, 'cadastros', 'Ver colaboradores', f.some((x) => x.vencido)]);

@@ -574,8 +574,6 @@ td.num, th.num { text-align: right; }
 .doc .iscas-matriz td:first-child, .doc .iscas-matriz th:first-child { text-align: left; }
 .iscas-cel-parcial { background: #fff3cd; } .iscas-cel-total { background: #f8d7da; } .iscas-cel-falha { background: #e2e3e5; }
 
-/* Estoque */
-.lote-linha { font-size: 13px; line-height: 1.7; }
 /* Relatórios */
 .rel-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
 .rel-filtros label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }

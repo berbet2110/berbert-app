@@ -528,7 +528,7 @@ td.num, th.num { text-align: right; }
 .assinatura-cfg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .assinatura-cfg > span { width: 100%; font-size: 13px; }
 #assin-previa img { height: 56px; background: #fff; border: 1px solid var(--borda); border-radius: 6px; padding: 4px; }
-.cert-empresa { width: 74mm; font-size: 9pt; line-height: 1.35; }
+.cert-empresa { flex-shrink: 0; width: 74mm; font-size: 9pt; line-height: 1.35; }
 .cert-site { margin-bottom: 4mm; }
 @media print { body.imprimindo #impressao .cert-pg { page-break-after: avoid; } }
 

@@ -142,7 +142,7 @@ function importarAnotacoesPlanilha(aoTerminar) {
       let r;
       try {
         const texto = await lerArquivoTexto(arq);
-        r = /\.json$/i.test(arq.name) ? planoLira(JSON.parse(texto), DB.listar('clientes'), normalizar)
+        r = /\.json$/i.test(arq.name) ? { naoEncontrados: [], obsJaExistem: 0, ...planoLira(JSON.parse(texto), DB.listar('clientes'), normalizar) }
           : { criar: [], campos: 0, ...planoAnotacoes(lerCSV(texto), DB.listar('clientes'), normalizar) };
       } catch (err) { caixa.innerHTML = `<p class="erro">${esc(err.message)}</p>`; return; }
       const lista = (cods) => esc(cods.slice(0, 30).join(', ') + (cods.length > 30 ? ` e mais ${cods.length - 30}` : ''));

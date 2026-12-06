@@ -132,7 +132,7 @@ function importarAnotacoesPlanilha(aoTerminar) {
         Cada cliente é ligado pelo <b>mesmo código</b>.</p>
       <p class="ajuda">A observação vai para o campo <b>Observações</b> da ficha e as anotações para a aba <b>Anotações</b>.
         O que o cliente já tem não é repetido, então dá para importar o mesmo arquivo de novo sem duplicar.</p>
-      <div class="acoes"><label class="btn">Escolher arquivo .csv<input type="file" id="arquivo-anot" accept=".json,.csv,text/csv,.txt" hidden></label></div>
+      <div class="acoes"><label class="btn">Escolher arquivo<input type="file" id="arquivo-anot" accept=".json,.csv,text/csv,.txt" hidden></label></div>
       <div id="etapa-anot"></div>
     </div>`, (raiz) => {
     $('#arquivo-anot', raiz).addEventListener('change', async (e) => {

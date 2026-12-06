@@ -175,6 +175,9 @@ const ICONES = {
   senha: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   seta: '<path d="m18 15-6-6-6 6"/>',
+  estoque: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  relatorios: '<path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/>',
+  posatendimento: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
 };
 const icone = (nome) => `<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome]}</svg>`;
 
@@ -291,6 +294,9 @@ const ROTAS = [
   // Página de um laudo: 'laudo/<id>', 'laudo/novo' (dedetização) ou 'laudo/novo-caixa' (caixa d'água).
   { rota: 'laudo', titulo: 'Laudo', modulo: 'laudos', fn: paginaLaudo, foraDoMenu: true, menu: 'laudos' },
   { rota: 'financeiro', titulo: 'Financeiro', modulo: 'financeiro', fn: financeiro },
+  { rota: 'estoque', titulo: 'Estoque', modulo: 'estoque', fn: estoque },
+  { rota: 'posatendimento', titulo: 'Pós-atendimento', modulo: 'orcamentos', fn: posatendimento },
+  { rota: 'relatorios', titulo: 'Relatórios', modulo: 'relatorios', fn: relatorios },
   { rota: 'ligacoes', titulo: 'Ligações', modulo: 'ligacoes', fn: ligacoes },
   // Página de uma ordem/orçamento: 'orcamento/<id>' (ou 'orcamento/novo').
   { rota: 'orcamento', titulo: 'Ordem', modulo: 'orcamentos', fn: paginaOrcamento, foraDoMenu: true, menu: 'orcamentos' },
@@ -556,7 +562,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-03.10';
+const VERSAO_APP = '2026-12-06.1';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -647,6 +653,7 @@ function painel(el) {
       </div></div>
     ${DB.pode('contratos') && visitasPendentes().length ? `<div class="cartao aviso-linha"><span><b>${visitasPendentes().length} visita(s) de contrato</b> nos próximos dias ainda sem agendamento e ordem de serviço.</span>
       <button class="btn sec" id="ir-contratos">Ver contratos</button></div>` : ''}
+    ${avisosPainel()}
     <div class="grade-kpi">${kpis.map(([r, v]) => `<div class="kpi"><div class="rotulo">${r}</div><div class="valor">${v}</div></div>`).join('')}</div>
     ${blocosResumo(hoje, fin, verFin)}
     ${verAgenda ? `<div class="cartao"><h3>Próximos 7 dias</h3>${tabelaAgendamentos(proximos, false)}</div>` : ''}
@@ -660,6 +667,7 @@ function painel(el) {
     try { localStorage.setItem('berbert-painel-' + c.dataset.exibir, c.checked ? '1' : '0'); } catch { /* sem armazenamento */ }
   }));
   if (verAgenda) $('#novo-ag', el).addEventListener('click', () => formAgendamento(null, { data: hoje }));
+  el.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.abaCad) abaCadastro = b.dataset.abaCad; irPara(b.dataset.ir); }));
   const irCtr = $('#ir-contratos', el);
   if (irCtr) irCtr.addEventListener('click', () => irPara('contratos'));
   if (DB.pode('clientes')) $('#novo-cli', el).addEventListener('click', () => abrirCliente('novo'));
@@ -1532,7 +1540,8 @@ function agenda(el) {
     <div class="cartao">
       <div class="calendario">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => `<div class="dsem">${d}</div>`).join('')}${dias}</div>
     </div>
-    <div class="cartao" id="dia-sel"><h3>Agendamentos de ${dataBR(estadoAgenda.dia)}</h3>${tabelaAgendamentos(doDia)}</div>`;
+    <div class="cartao" id="dia-sel"><h3>Agendamentos de ${dataBR(estadoAgenda.dia)}</h3>${botoesRota(estadoAgenda.dia)}${tabelaAgendamentos(doDia)}</div>`;
+  ligarBotoesRota(el, estadoAgenda.dia);
 
   const mudarMes = (delta) => {
     const d = new Date(estadoAgenda.ano, estadoAgenda.mes + delta, 1);
@@ -2075,6 +2084,7 @@ function paginaOrcamento(el, id) {
         <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
         <button class="btn sec peq" id="rec-orc">Recomendações</button>
+        ${DB.pode('estoque') && !DB.tabelaFaltando('estoque') ? '<button class="btn sec peq" id="baixa-orc">Baixa de estoque</button>' : ''}
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
     </div>
@@ -2173,6 +2183,8 @@ function paginaOrcamento(el, id) {
     irPara('orcamentos', true);
   });
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
+  const btBaixa = $('#baixa-orc', el);
+  if (btBaixa) btBaixa.addEventListener('click', () => janelaBaixaEstoque(o.id));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
   $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
   $('#rec-orc', el).addEventListener('click', () => imprimirRecomendacoes(DB.obter('orcamentos', o.id) || o));
@@ -2468,6 +2480,48 @@ const EXEMPLOS_CADASTRO = {
     { nome: 'DIFETIALONA', registro: '3.3222.0007', grupo: 'BENZOTIOPIRANONAS', concentracao: '0,005% Difenacoum', diluente: 'Bloco', antidoto: 'Vitamina K1 e tratamento sintomático', acao: 'Toxicidade aguda' },
   ],
 };
+// Funcionários: treinamentos (NR, manuseio de produtos...), EPIs entregues e ASO, com aviso de vencimento.
+const COLS_TREINAMENTO = [{ nome: 'nome', rotulo: 'Treinamento' }, { nome: 'data', rotulo: 'Feito em', tipo: 'date', largura: '150px' },
+  { nome: 'validade', rotulo: 'Validade', tipo: 'date', largura: '150px' }];
+const COLS_EPI = [{ nome: 'item', rotulo: 'EPI' }, { nome: 'ca', rotulo: 'Nº do CA', largura: '110px' },
+  { nome: 'data', rotulo: 'Entregue em', tipo: 'date', largura: '150px' }, { nome: 'troca', rotulo: 'Trocar em', tipo: 'date', largura: '150px' }];
+const DIAS_AVISO_FUNC = 30;
+function pendenciasFuncionarios(lista = DB.catalogo('colaboradores').filter((c) => c.ativo !== false)) {
+  const hoje = hojeISO();
+  const limite = somarDias(hoje, DIAS_AVISO_FUNC);
+  const out = [];
+  lista.forEach((c) => {
+    const ver = (o, data) => { if (data && data <= limite) out.push({ c, o, data, vencido: data < hoje }); };
+    ver('ASO', c.asoValidade);
+    (c.treinamentos || []).forEach((t) => ver(`Treinamento ${t.nome}`, t.validade));
+    (c.epis || []).forEach((e) => ver(`Troca de EPI: ${e.item}`, e.troca));
+  });
+  return out.sort((a, b) => a.data.localeCompare(b.data));
+}
+function pendenciasColab(id) {
+  const c = DB.catalogo('colaboradores').find((x) => x.id === id);
+  if (!c) return '';
+  const p = pendenciasFuncionarios([c]);
+  if (p.some((x) => x.vencido)) return '<span class="tag vermelho">Vencido</span>';
+  if (p.length) return '<span class="tag amarelo">Vence em breve</span>';
+  return c.asoValidade || (c.treinamentos || []).length ? '<span class="tag verde">Em dia</span>' : '';
+}
+// Avisos do painel: estoque, funcionários e pós-atendimento.
+function avisosPainel() {
+  const linhas = [];
+  const est = typeof alertasEstoque === 'function' ? alertasEstoque() : { vencidos: [], vencendo: [], abaixo: [] };
+  const partes = [est.vencidos.length && `${est.vencidos.length} lote(s) vencido(s) com saldo`, est.vencendo.length && `${est.vencendo.length} lote(s) vencendo em ${DIAS_AVISO_VALIDADE} dias`,
+    est.abaixo.length && `${est.abaixo.length} produto(s) abaixo do mínimo`].filter(Boolean);
+  if (partes.length) linhas.push([`<b>Estoque:</b> ${partes.join(', ')}.`, 'estoque', 'Ver estoque', est.vencidos.length > 0]);
+  if (DB.perfil() && DB.perfil().admin) {
+    const f = pendenciasFuncionarios();
+    if (f.length) linhas.push([`<b>Funcionários:</b> ${f.slice(0, 3).map((x) => `${esc(x.o)} de ${esc(x.c.nome.split(' ')[0])} ${x.vencido ? 'vencido' : 'vence'} em ${dataBR(x.data)}`).join('; ')}${f.length > 3 ? ` e mais ${f.length - 3}` : ''}.`, 'cadastros', 'Ver colaboradores', f.some((x) => x.vencido)]);
+  }
+  const pos = typeof pendentesPos === 'function' ? pendentesPos().length : 0;
+  if (pos) linhas.push([`<b>Pós-atendimento:</b> ${pos} cliente(s) atendido(s) recentemente ainda sem a mensagem de acompanhamento.`, 'posatendimento', 'Enviar mensagens', false]);
+  return linhas.map(([t, rota, botao, alerta]) => `<div class="cartao aviso-linha ${alerta ? 'alerta' : ''}"><span>${t}</span>
+    <button class="btn sec" data-ir="${rota}"${rota === 'cadastros' ? ' data-aba-cad="colaboradores"' : ''}>${botao}</button></div>`).join('');
+}
 const DEF_CADASTRO = {
   servicos: {
     titulo: 'Serviços', singular: 'serviço',
@@ -2480,16 +2534,24 @@ const DEF_CADASTRO = {
   colaboradores: {
     titulo: 'Colaboradores', singular: 'colaborador',
     colunas: [['codigo', 'Cód.'], ['nome', 'Nome'], ['funcoes', 'Funções', (v) => (v || []).map((f) => (FUNCOES_COLAB.find(([k]) => k === f) || [f, f])[1]).join(', ')],
-      ['registro', 'Registro no conselho'], ['telefone', 'Telefone']],
+      ['registro', 'Registro no conselho'], ['telefone', 'Telefone'], ['id', 'Documentos', (v) => pendenciasColab(v)]],
     campos: (x) => `${campo('Código', 'codigo', x.codigo)}${campo('Nome *', 'nome', x.nome, 'text', 'required')}
       ${campo('Telefone / WhatsApp', 'telefone', x.telefone, 'tel')}${campo('Nº registro no conselho de classe', 'registro', x.registro, 'text', 'placeholder="Ex.: CRQ 123456"')}
       <div class="full permissoes"><b>Funções na ordem de serviço</b><div class="grade-perm">
-        ${FUNCOES_COLAB.map(([k, r]) => `<label class="check"><input type="checkbox" name="f_${k}" ${(x.funcoes || []).includes(k) ? 'checked' : ''}> ${r}</label>`).join('')}</div></div>`,
+        ${FUNCOES_COLAB.map(([k, r]) => `<label class="check"><input type="checkbox" name="f_${k}" ${(x.funcoes || []).includes(k) ? 'checked' : ''}> ${r}</label>`).join('')}</div></div>
+      <h3 class="full secao">Comissão</h3>
+      ${campo('% sobre vendas (OS em que é o vendedor)', 'comissaoVenda', x.comissaoVenda, 'number', 'step="0.01" min="0" max="100"')}
+      ${campo('% sobre serviços executados (OS em que é o técnico)', 'comissaoExecucao', x.comissaoExecucao, 'number', 'step="0.01" min="0" max="100"')}
+      <h3 class="full secao">Saúde e segurança</h3>
+      ${campo('ASO — validade do exame', 'asoValidade', x.asoValidade, 'date')}
+      <div class="full secao-form" data-linhas="treinamentos"><b>Treinamentos</b>${editorLinhas(COLS_TREINAMENTO, x.treinamentos || [])}</div>
+      <div class="full secao-form" data-linhas="epis"><b>Entrega de EPIs</b>${editorLinhas(COLS_EPI, x.epis || [])}</div>`,
+    linhas: () => ({ treinamentos: COLS_TREINAMENTO, epis: COLS_EPI }),
     ler: (d) => {
       const resto = { ...d };
       const funcoes = FUNCOES_COLAB.map(([k]) => k).filter((k) => resto['f_' + k]);
       FUNCOES_COLAB.forEach(([k]) => delete resto['f_' + k]);
-      return { ...resto, funcoes };
+      return { ...resto, funcoes, comissaoVenda: num(resto.comissaoVenda), comissaoExecucao: num(resto.comissaoExecucao) };
     },
   },
   produtos: {
@@ -2648,6 +2710,8 @@ function formCadastro(tipo, id, aoSalvar) {
         <button type="button" class="btn sec" data-cancelar>Cancelar</button><button class="btn" id="salvar-cad">Salvar</button></div>
     </form>`, (raiz) => {
     const form = $('form', raiz);
+    const grupos = def.linhas ? def.linhas() : {};
+    Object.entries(grupos).forEach(([k, cols]) => ligarLinhas($(`[data-linhas="${k}"]`, form), cols));
     $('[data-cancelar]', raiz).addEventListener('click', fecharModal);
     if (id) {
       $('#excluir-cad', raiz).addEventListener('click', (e) => {
@@ -2662,6 +2726,7 @@ function formCadastro(tipo, id, aoSalvar) {
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const dados = def.ler(lerForm(form));
+      Object.entries(grupos).forEach(([k, cols]) => { dados[k] = lerLinhas($(`[data-linhas="${k}"]`, form), cols); });
       if (dados.codigo && DB.catalogo(tipo).some((y) => y.id !== id && String(y.codigo) === String(dados.codigo))) {
         avisar(`O código ${dados.codigo} já está em uso.`, 'erro');
         return;
@@ -3109,6 +3174,7 @@ function configuracoes(el) {
           <div id="assin-previa">${c.assinaturaRT ? `<img src="${esc(c.assinaturaRT)}" alt="Assinatura">` : '<small>Nenhuma assinatura cadastrada.</small>'}</div>
           <label class="btn sec peq">Enviar imagem da assinatura<input type="file" id="assin-arquivo" accept="image/*" hidden></label>
           ${c.assinaturaRT ? '<button type="button" class="btn sec peq perigo-texto" id="assin-remover">Remover</button>' : ''}</div>
+        ${campo('Link de avaliação no Google (pós-atendimento)', 'linkAvaliacao', c.linkAvaliacao, 'url', 'full placeholder="https://g.page/r/.../review"')}
         <h3 class="full secao">PIX para receber dos clientes</h3>
         ${campo('Chave PIX — serviços COM nota fiscal', 'pixChave', c.pixChave, 'text', 'placeholder="CNPJ, e-mail, telefone ou chave aleatória"')}
         ${campo('Chave PIX — serviços SEM nota fiscal', 'pixChaveSemNF', c.pixChaveSemNF, 'text', 'placeholder="Ex.: e-mail"')}

@@ -305,6 +305,8 @@ function licencasCertificado() {
   const c = DB.config();
   return [c.licenca && `Nº LICENÇA SANITÁRIA ${c.licenca}`, c.alvara && `Nº ALVARÁ ${c.alvara}`, c.licencaAmbiental && `Nº LICENÇA SANITÁRIA AMBIENTAL ${c.licencaAmbiental}`].filter(Boolean);
 }
+// Link do QR Code de autenticidade (página pública verificar.html).
+const linkVerificacao = (id) => new URL('verificar.html?c=' + encodeURIComponent(id), location.href).href;
 async function documentoCertificado(l) {
   const cli = DB.obter('clientes', l.clienteId) || {};
   const nome = l.contratanteNome || cli.nome || '';
@@ -334,6 +336,7 @@ async function documentoCertificado(l) {
         <tbody>${l.produtos.map((p) => `<tr><td>${esc(p.grupo)}</td><td>${esc(p.nome)}</td><td>${esc(p.antidoto)}</td><td>${esc(p.registro)}</td><td>${esc(p.emergencia)}</td></tr>`).join('')}</tbody></table>` : ''}
       <div class="cert-rodape">
         <div class="cert-resp">${DB.config().assinaturaRT ? `<img class="cert-assinatura" src="${esc(DB.config().assinaturaRT)}" alt="">` : ''}${esc(l.responsavel)}${l.cargo ? `<br>${esc(l.cargo)}` : ''}${l.registro ? `<br>${esc(l.registro)}` : ''}</div>
+        ${l.id ? `<div class="cert-qr">${PIX.qrSvg(linkVerificacao(l.id), 90)}<span>Verifique a autenticidade</span></div>` : ''}
         <div class="cert-empresa">${l.site ? `<div class="cert-site">${esc(l.site)}</div>` : ''}${linhas(l.rodape).map(esc).join('<br>')}</div>
       </div>
     </div>

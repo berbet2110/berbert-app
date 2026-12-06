@@ -573,3 +573,40 @@ td.num, th.num { text-align: right; }
 .doc .iscas-matriz td, .doc .iscas-matriz th { text-align: center; padding: 3px 4px; font-size: 11px; }
 .doc .iscas-matriz td:first-child, .doc .iscas-matriz th:first-child { text-align: left; }
 .iscas-cel-parcial { background: #fff3cd; } .iscas-cel-total { background: #f8d7da; } .iscas-cel-falha { background: #e2e3e5; }
+
+/* Estoque */
+.lote-linha { font-size: 13px; line-height: 1.7; }
+/* Relatórios */
+.rel-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
+.rel-filtros label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+.rel-colunas { display: flex; align-items: flex-end; gap: 4px; height: 230px; padding-top: 8px; overflow-x: auto; }
+.rel-coluna { flex: 1 0 34px; display: flex; flex-direction: column; align-items: center; height: 100%; cursor: default; }
+.rel-col-valor { font-size: 10px; color: var(--suave); white-space: nowrap; height: 16px; }
+.rel-col-barra { flex: 1; width: 70%; max-width: 44px; display: flex; align-items: flex-end; }
+.rel-col-barra span { display: block; width: 100%; background: var(--primaria); border-radius: 4px 4px 0 0; }
+.rel-coluna:hover .rel-col-barra span { background: var(--primaria-escura); }
+.rel-col-mes { font-size: 11px; color: var(--suave); margin-top: 4px; white-space: nowrap; }
+.rel-tabela { margin-top: 10px; font-size: 13px; }
+.rel-tabela summary { cursor: pointer; color: var(--primaria); }
+.rel-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.rel-grade .cartao { margin-bottom: 0; }
+.rel-linha { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "nome valor" "barra barra"; gap: 3px 10px; padding: 5px 0; font-size: 13px; }
+.rel-nome { grid-area: nome; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-valor { grid-area: valor; }
+.rel-barra { grid-area: barra; height: 8px; background: var(--borda); border-radius: 4px; overflow: hidden; }
+.rel-barra span { display: block; height: 100%; background: var(--primaria); border-radius: 0 4px 4px 0; }
+.rel-valor { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rel-valor small { color: var(--suave); margin-left: 4px; }
+/* Rota do dia */
+.rotas-dia { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.rota-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: var(--fundo-suave, rgba(63,116,23,.06)); border-radius: 8px; }
+.rota-linha > span { margin-right: auto; font-size: 14px; }
+/* QR de autenticidade no certificado */
+.cert-qr { display: flex; flex-direction: column; align-items: center; gap: 1mm; font-size: 6.5pt; color: #444; margin-left: auto; margin-right: 6mm; }
+.cert-qr svg { width: 20mm; height: 20mm; display: block; }
+/* Página de verificação */
+.verif { max-width: 520px; margin: 24px auto; text-align: center; }
+.verif-selo { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 10px; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 800; color: #fff; }
+.verif-selo.ok { background: #3f7417; } .verif-selo.vencido { background: #c27c0e; } .verif-selo.invalido { background: #b3261e; }
+.verif-dados { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; text-align: left; margin: 16px 0 0; }
+.verif-dados dt { color: #666; font-size: 13px; } .verif-dados dd { margin: 0; }

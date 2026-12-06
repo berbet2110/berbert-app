@@ -558,7 +558,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.10';
+const VERSAO_APP = '2026-12-06.11';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2606,6 +2606,7 @@ function financeiro(el) {
         <button class="btn" id="nova-rec">+ Receita</button>
         <button class="btn perigo" id="nova-desp">+ Despesa</button>
         <button class="btn sec" id="importar-extrato">Importar extrato</button>
+        ${DB.perfil().admin ? '<button class="btn sec perigo-texto" id="excluir-tudo">Excluir tudo</button>' : ''}
       </div></div>
     ${emAberto ? `<div class="grade-kpi">
       <div class="kpi"><div class="rotulo">Total ${emAberto === 'despesa' ? 'a pagar' : 'a receber'} em aberto</div><div class="valor">${moeda(somaLista(() => true))}</div></div>
@@ -2639,6 +2640,7 @@ function financeiro(el) {
   $('#nova-rec', el).addEventListener('click', () => formFinanceiro(null, { tipo: 'receita', categoria: 'Serviços' }));
   $('#nova-desp', el).addEventListener('click', () => formFinanceiro(null, { tipo: 'despesa' }));
   $('#importar-extrato', el).addEventListener('click', importarExtrato);
+  if (DB.perfil().admin) $('#excluir-tudo', el).addEventListener('click', () => excluirTudo('financeiro'));
   el.querySelector('.cartao').addEventListener('click', (e) => {
     const b = e.target.closest('[data-acao]');
     if (!b) return;
@@ -3223,7 +3225,7 @@ function excluirTudo(col) {
   // Serviços e produtos ficam nos cadastros (catálogos), não em tabelas próprias.
   const catalogo = ['servicos', 'produtos'].includes(col);
   const nomes = { clientes: ['clientes', 'cliente'], orcamentos: ['ordens de serviço', 'ordem de serviço', 'todas as', 'excluídas'],
-    servicos: ['serviços cadastrados', 'serviço'], produtos: ['produtos cadastrados', 'produto'] }[col];
+    servicos: ['serviços cadastrados', 'serviço'], produtos: ['produtos cadastrados', 'produto'], financeiro: ['lançamentos do financeiro', 'lançamento'] }[col];
   const todos = nomes[2] || 'todos os', excluidos = nomes[3] || 'excluídos';
   const total = catalogo ? DB.catalogo(col).length : DB.listar(col).length;
   if (!total) { avisar(`Não há ${nomes[0]} para excluir.`, 'erro'); return; }
@@ -3232,7 +3234,8 @@ function excluirTudo(col) {
     <div class="alerta-perigo">
       <p><b>Atenção:</b> isto apaga <b>${total.toLocaleString('pt-BR')} ${nomes[0]}</b> do banco de dados, para todos os usuários.
         <b>Não é possível desfazer.</b></p>
-      ${col === 'clientes' ? '<p>Ordens de serviço, agendamentos, laudos e lançamentos ligados a esses clientes continuam no sistema, mas ficam sem o nome do cliente.</p>'
+      ${col === 'financeiro' ? '<p>Apaga todas as receitas e despesas, de todos os meses, pagas ou em aberto. Clientes e ordens de serviço não são afetados.</p>'
+        : col === 'clientes' ? '<p>Ordens de serviço, agendamentos, laudos e lançamentos ligados a esses clientes continuam no sistema, mas ficam sem o nome do cliente.</p>'
         : catalogo ? '<p>As ordens já criadas continuam com o que foi gravado nelas. Se quiser só tirar um item das próximas ordens, prefira "Desativar".</p>'
         : '<p>A numeração das próximas ordens de serviço continua de onde parou (não volta para 1).</p>'}
     </div>

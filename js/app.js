@@ -560,7 +560,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.8';
+const VERSAO_APP = '2026-12-06.9';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1545,8 +1545,8 @@ function agenda(el) {
       const total = evs.length + gEvs.length;
       dias += `<div class="dia ${d.getMonth() !== mes ? 'fora' : ''} ${iso === hoje ? 'hoje' : ''} ${iso === estadoAgenda.dia ? 'sel' : ''}" data-dia="${iso}">
         <div class="n">${d.getDate()}</div>
-        ${evs.slice(0, 3).map((a) => `<div class="ev ${a.status}">${esc(a.hora)} ${esc(nomeCliente(a.clienteId))}</div>`).join('')}
-        ${gEvs.slice(0, Math.max(0, 3 - evs.length)).map((o) => `<div class="ev google" title="Agenda do Google">${esc(o.hora)} ${esc(o.titulo)}</div>`).join('')}
+        ${evs.slice(0, 3).map((a) => `<div class="ev ${a.status}" data-abrir-ag="${a.id}" title="Ver detalhes">${esc(a.hora)} ${esc(nomeCliente(a.clienteId))}</div>`).join('')}
+        ${gEvs.slice(0, Math.max(0, 3 - evs.length)).map((o) => `<div class="ev google" data-abrir-g="${esc(o.chave)}" title="Agenda do Google — ver detalhes">${esc(o.hora)} ${esc(o.titulo)}</div>`).join('')}
         ${total > 3 ? `<div class="ev">+${total - 3}</div>` : ''}
       </div>`;
     }
@@ -1589,13 +1589,22 @@ function agenda(el) {
   };
   const btG = $('#g-atualizar', el);
   if (btG) btG.addEventListener('click', () => { btG.disabled = true; btG.textContent = 'Carregando Google...'; GCal.carregar(true).then(() => { if (el.isConnected) agenda(el); }); });
-  el.querySelectorAll('[data-gagendar]').forEach((b) => b.addEventListener('click', () => {
-    const o = gDoDia.find((x) => x.chave === b.dataset.gagendar);
-    if (!o) return;
-    const cli = palpiteCliente(`${o.titulo} ${o.local}`);
-    formAgendamento(null, { data: o.data, hora: o.hora || '08:00', clienteId: cli ? cli.id : '', servico: palpiteServico(`${o.titulo} ${o.descricao}`),
-      obs: [o.titulo, o.local, o.descricao].filter(Boolean).join('\n'), googleChave: o.chave });
+  const achaGoogle = (chave) => Object.values(googleDia).flat().find((x) => x.chave === chave);
+  el.querySelectorAll('[data-gagendar]').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const o = achaGoogle(b.dataset.gagendar);
+    if (o) agendarDoGoogle(o);
   }));
+  const abrirDetalhe = (e) => {
+    const alvo = e.target.closest('[data-abrir-ag],[data-abrir-g]');
+    if (!alvo || e.target.closest('button, a')) return false;
+    e.stopPropagation();
+    if (alvo.dataset.abrirAg) detalheAgendamento(alvo.dataset.abrirAg);
+    else { const o = achaGoogle(alvo.dataset.abrirG); if (o) detalheGoogle(o); }
+    return true;
+  };
+  $('#agenda-corpo', el).addEventListener('click', abrirDetalhe, true);
+  $('#agenda-corpo', el).addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-abrir-ag],[data-abrir-g]')) { e.preventDefault(); abrirDetalhe(e); } });
   el.querySelectorAll('[data-visao]').forEach((b) => b.addEventListener('click', () => {
     estadoAgenda.visao = b.dataset.visao;
     try { localStorage.setItem('berbert-agenda-visao', estadoAgenda.visao); } catch { /* sem armazenamento */ }
@@ -1640,25 +1649,14 @@ function agendaDiaHTML(doDia, gDoDia, g) {
 
   const cartaoSistema = (a) => {
     const cli = DB.obter('clientes', a.clienteId);
-    const end = cli ? [cli.logradouro && `${cli.logradouro}${cli.numero ? `, ${cli.numero}` : ''}`, cli.bairro, cli.cidade].filter(Boolean).join(' - ') : '';
-    return `<div class="evd sistema ${esc(a.status)}">
-      <div class="evd-topo"><b>${esc(a.hora || '')} ${esc(nomeCliente(a.clienteId))}</b>${tag(a.status, STATUS_AG)}</div>
-      <div class="evd-info">${[a.servico, a.tecnico && `Técnico: ${a.tecnico}`].filter(Boolean).map(esc).join(' · ')}</div>
-      ${end ? `<div class="evd-info">${esc(end)}</div>` : ''}
-      ${a.obs ? `<div class="evd-desc">${esc(a.obs)}</div>` : ''}
-      <div class="acoes">
-        ${a.status === 'agendado' ? `<button class="btn peq" data-ag="concluir" data-id="${a.id}">Concluir</button>` : ''}
-        ${DB.pode('laudos') ? `<button class="btn sec peq" data-ag="laudo" data-id="${a.id}">Laudo</button>` : ''}
-        ${DB.pode('financeiro') ? `<button class="btn sec peq" data-ag="receita" data-id="${a.id}">Lançar $</button>` : ''}
-        <button class="btn sec peq" data-ag="editar" data-id="${a.id}">Editar</button>
-        <button class="btn sec peq" data-ag="excluir" data-id="${a.id}">Excluir</button>
-      </div></div>`;
+    return `<div class="evd sistema ${esc(a.status)}" data-abrir-ag="${a.id}" role="button" tabindex="0" title="Ver detalhes">
+      <div class="evd-topo"><b>${esc(a.hora || '')} ${esc(nomeCliente(a.clienteId))}</b>${a.status !== 'agendado' ? tag(a.status, STATUS_AG) : ''}</div>
+      <div class="evd-info">${[a.servico, a.tecnico, cli && cli.cidade].filter(Boolean).map(esc).join(' · ')}</div>
+    </div>`;
   };
-  const cartaoGoogle = (o) => `<div class="evd google">
+  const cartaoGoogle = (o) => `<div class="evd google" data-abrir-g="${esc(o.chave)}" role="button" tabindex="0" title="Ver detalhes">
       <div class="evd-topo"><b>${o.diaTodo ? '' : `${esc(o.hora)}${o.horaFim ? `–${esc(o.horaFim)}` : ''} `}${esc(o.titulo)}</b><span class="tag roxo">Google</span></div>
       ${o.local ? `<div class="evd-info">${esc(o.local)}</div>` : ''}
-      ${o.descricao ? `<div class="evd-desc">${esc(o.descricao)}</div>` : ''}
-      ${podeAgendar ? `<div class="acoes"><button class="btn sec peq" data-gagendar="${esc(o.chave)}">Agendar no sistema</button></div>` : ''}
     </div>`;
 
   let linhas = '';
@@ -1687,6 +1685,78 @@ function agendaDiaHTML(doDia, gDoDia, g) {
     </div>`;
 }
 
+// Cria o agendamento a partir de um evento do Google (já preenchido).
+function agendarDoGoogle(o) {
+  const cli = palpiteCliente(`${o.titulo} ${o.local}`);
+  formAgendamento(null, { data: o.data, hora: o.hora || '08:00', clienteId: cli ? cli.id : '', servico: palpiteServico(`${o.titulo} ${o.descricao}`),
+    obs: [o.titulo, o.local, o.descricao].filter(Boolean).join('\n'), googleChave: o.chave });
+}
+const dataLonga = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase());
+const linhaDet = (icone, html) => (html ? `<div class="det-linha"><span class="det-ic" aria-hidden="true">${icone}</span><div>${html}</div></div>` : '');
+const IC_DET = {
+  hora: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  local: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  tel: '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
+  serv: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
+  pessoa: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+  texto: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  valor: '<svg viewBox="0 0 24 24"><path d="M12 3v18M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/></svg>',
+};
+
+// Detalhes de um agendamento do sistema (abre ao clicar nele na agenda).
+function detalheAgendamento(id) {
+  const a = DB.obter('agendamentos', id);
+  if (!a) return;
+  const cli = DB.obter('clientes', a.clienteId);
+  const end = cli ? enderecoMapa(cli) : '';
+  const tel = cli && cli.telefone ? digitos(cli.telefone) : '';
+  abrirModal('Agendamento', `
+    <div class="det">
+      <div class="det-cab"><span class="det-cor ${esc(a.status)}"></span><div>
+        <h3>${esc(nomeCliente(a.clienteId))}</h3>
+        <div class="det-sub">${dataLonga(a.data)}${a.hora ? ` · ${esc(a.hora)}` : ''} ${tag(a.status, STATUS_AG)}</div></div></div>
+      ${linhaDet(IC_DET.serv, esc(a.servico))}
+      ${linhaDet(IC_DET.pessoa, a.tecnico ? `Técnico: ${esc(a.tecnico)}` : '')}
+      ${linhaDet(IC_DET.valor, num(a.valor) ? moeda(a.valor) : '')}
+      ${linhaDet(IC_DET.local, end && cli && (cli.logradouro || cli.endereco) ? `${esc(end)}<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(end)}">Abrir no mapa</a>` : '')}
+      ${linhaDet(IC_DET.tel, tel ? `${esc(cli.telefone)}<br><a href="tel:${tel}">Ligar</a> · <a target="_blank" rel="noopener" href="https://wa.me/55${tel}">WhatsApp</a>` : '')}
+      ${linhaDet(IC_DET.texto, a.obs ? `<span class="det-obs">${esc(a.obs)}</span>` : '')}
+      <div class="det-acoes">
+        ${a.status === 'agendado' ? '<button class="btn" data-det="concluir">Concluir</button>' : ''}
+        <button class="btn sec" data-det="editar">Editar</button>
+        ${DB.pode('laudos') ? '<button class="btn sec" data-det="laudo">Laudo</button>' : ''}
+        ${DB.pode('financeiro') ? '<button class="btn sec" data-det="receita">Lançar $</button>' : ''}
+        ${cli ? '<button class="btn sec" data-det="cliente">Ficha do cliente</button>' : ''}
+        <button class="btn sec perigo-texto" data-det="excluir">Excluir</button>
+      </div>
+    </div>`, (raiz) => {
+    raiz.querySelectorAll('[data-det]').forEach((b) => b.addEventListener('click', () => {
+      const acao = b.dataset.det;
+      if (acao === 'cliente') { fecharModal(); abrirCliente(cli.id); return; }
+      if (acao === 'excluir') { if (!confirmar('Excluir este agendamento?')) return; fecharModal(); DB.remover('agendamentos', a.id); render(); return; }
+      if (acao === 'concluir') fecharModal();
+      acaoAgendamento(acao, a);
+    }));
+  });
+}
+
+// Detalhes de um evento da agenda do Google.
+function detalheGoogle(o) {
+  abrirModal('Agenda do Google', `
+    <div class="det">
+      <div class="det-cab"><span class="det-cor google"></span><div>
+        <h3>${esc(o.titulo)}</h3>
+        <div class="det-sub">${dataLonga(o.data)}${o.diaTodo ? ' · Dia todo' : ` · ${esc(o.hora)}${o.horaFim ? ` – ${esc(o.horaFim)}` : ''}`}</div></div></div>
+      ${linhaDet(IC_DET.local, o.local ? `${esc(o.local)}<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.local)}">Abrir no mapa</a>` : '')}
+      ${linhaDet(IC_DET.texto, o.descricao ? `<span class="det-obs">${esc(o.descricao)}</span>` : '')}
+      <p class="ajuda">Este evento está na agenda do Google. Para mudar, edite lá; aqui ele é só para consulta.</p>
+      <div class="det-acoes">${DB.pode('agenda') ? '<button class="btn" data-det="agendar">Agendar no sistema</button>' : ''}</div>
+    </div>`, (raiz) => {
+    const b = $('[data-det="agendar"]', raiz);
+    if (b) b.addEventListener('click', () => agendarDoGoogle(o));
+  });
+}
+
 // Cartão com os eventos do Google no dia escolhido.
 function cartaoGoogleDia(g, lista) {
   if (g.situacao === 'desligada' || g.situacao === 'nada') return '';
@@ -1696,7 +1766,7 @@ function cartaoGoogleDia(g, lista) {
   else if (!lista.length) corpo = '<div class="vazio">Nenhum evento no Google neste dia.</div>';
   else {
     const podeAgendar = DB.pode('agenda');
-    corpo = `<div class="g-lista">${lista.map((o) => `<div class="g-item">
+    corpo = `<div class="g-lista">${lista.map((o) => `<div class="g-item" data-abrir-g="${esc(o.chave)}" role="button" tabindex="0" title="Ver detalhes">
       <div class="g-hora">${o.diaTodo ? 'Dia todo' : `${esc(o.hora)}${o.horaFim ? `<br><small>até ${esc(o.horaFim)}</small>` : ''}`}</div>
       <div class="g-texto"><b>${esc(o.titulo)}</b>${o.local ? `<div class="ajuda" style="margin:2px 0 0">${esc(o.local)}</div>` : ''}
         ${o.descricao ? `<div class="g-desc">${esc(o.descricao)}</div>` : ''}</div>
@@ -1730,26 +1800,29 @@ function ligarAcoesAgendamento(el) {
     const b = e.target.closest('[data-ag]');
     if (!b) return;
     const a = DB.obter('agendamentos', b.dataset.id);
-    if (!a) return;
-    switch (b.dataset.ag) {
-      case 'concluir':
-        DB.salvarItem('agendamentos', { id: a.id, status: 'concluido' });
-        render();
-        break;
-      case 'laudo':
-        formLaudo(null, { clienteId: a.clienteId, data: a.data, pragas: a.servico, ...(a.tecnico ? { responsavel: a.tecnico } : {}) });
-        break;
-      case 'receita':
-        formFinanceiro(null, { tipo: 'receita', clienteId: a.clienteId, valor: a.valor, vencimento: a.data, descricao: `${a.servico || 'Serviço'} — ${nomeCliente(a.clienteId)}`, categoria: 'Serviços' });
-        break;
-      case 'editar':
-        formAgendamento(a.id);
-        break;
-      case 'excluir':
-        if (confirmar('Excluir este agendamento?')) { DB.remover('agendamentos', a.id); render(); }
-        break;
-    }
+    if (a) acaoAgendamento(b.dataset.ag, a);
   });
+}
+function acaoAgendamento(acao, a) {
+  switch (acao) {
+    case 'concluir':
+      DB.salvarItem('agendamentos', { id: a.id, status: 'concluido' });
+      render();
+      break;
+    case 'laudo':
+      formLaudo(null, { clienteId: a.clienteId, data: a.data, pragas: a.servico, ...(a.tecnico ? { responsavel: a.tecnico } : {}) });
+      break;
+    case 'receita':
+      formFinanceiro(null, { tipo: 'receita', clienteId: a.clienteId, valor: a.valor, vencimento: a.data, descricao: `${a.servico || 'Serviço'} — ${nomeCliente(a.clienteId)}`, categoria: 'Serviços' });
+      break;
+    case 'editar':
+      formAgendamento(a.id);
+      break;
+    case 'excluir':
+      if (confirmar('Excluir este agendamento?')) { DB.remover('agendamentos', a.id); render(); }
+      break;
+    default:
+  }
 }
 
 function formAgendamento(id, padrao = {}) {

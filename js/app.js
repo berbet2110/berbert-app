@@ -560,7 +560,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.6';
+const VERSAO_APP = '2026-12-06.7';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1513,16 +1513,28 @@ function agenda(el) {
   const porDia = {};
   DB.listar('agendamentos').forEach((a) => (porDia[a.data] = porDia[a.data] || []).push(a));
   Object.values(porDia).forEach((l) => l.sort((a, b) => (a.hora || '').localeCompare(b.hora || '')));
+  // Agenda do Google (só leitura): eventos que já viraram agendamento aqui não aparecem de novo.
+  const g = GCal.estado;
+  if (g.situacao === 'nada') GCal.carregar().then(() => { if (el.isConnected && $('#dia-sel', el)) agenda(el); });
+  const jaAgendados = new Set(DB.listar('agendamentos').map((a) => a.googleChave).filter(Boolean));
+  const googleDia = {};
+  if (g.situacao === 'ok') {
+    GCal.ocorrencias(g.eventos, isoData(inicio), isoData(new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + 41)))
+      .filter((o) => !jaAgendados.has(o.chave)).forEach((o) => (googleDia[o.data] = googleDia[o.data] || []).push(o));
+  }
 
   let dias = '';
   for (let i = 0; i < 42; i++) {
     const d = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + i);
     const iso = isoData(d);
     const evs = porDia[iso] || [];
+    const gEvs = googleDia[iso] || [];
+    const total = evs.length + gEvs.length;
     dias += `<div class="dia ${d.getMonth() !== mes ? 'fora' : ''} ${iso === hoje ? 'hoje' : ''} ${iso === estadoAgenda.dia ? 'sel' : ''}" data-dia="${iso}">
       <div class="n">${d.getDate()}</div>
       ${evs.slice(0, 3).map((a) => `<div class="ev ${a.status}">${esc(a.hora)} ${esc(nomeCliente(a.clienteId))}</div>`).join('')}
-      ${evs.length > 3 ? `<div class="ev">+${evs.length - 3}</div>` : ''}
+      ${gEvs.slice(0, Math.max(0, 3 - evs.length)).map((o) => `<div class="ev google" title="Agenda do Google">${esc(o.hora)} ${esc(o.titulo)}</div>`).join('')}
+      ${total > 3 ? `<div class="ev">+${total - 3}</div>` : ''}
     </div>`;
   }
   const tituloMes = primeiro.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
@@ -1533,13 +1545,24 @@ function agenda(el) {
       <div class="cal-nav">
         <button class="btn sec" id="ant" aria-label="Mês anterior">&lsaquo;</button><strong>${tituloMes}</strong><button class="btn sec" id="prox" aria-label="Próximo mês">&rsaquo;</button>
         <button class="btn sec" id="hoje">Hoje</button>
+        ${g.situacao === 'ok' || g.situacao === 'erro' || g.situacao === 'carregando' ? `<button class="btn sec" id="g-atualizar" title="Buscar de novo os eventos da agenda do Google">${g.situacao === 'carregando' ? 'Carregando Google...' : 'Atualizar Google'}</button>` : ''}
         <button class="btn" id="novo">+ Agendar</button>
       </div></div>
     <div class="cartao">
       <div class="calendario">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => `<div class="dsem">${d}</div>`).join('')}${dias}</div>
     </div>
-    <div class="cartao" id="dia-sel"><h3>Agendamentos de ${dataBR(estadoAgenda.dia)}</h3>${botoesRota(estadoAgenda.dia)}${tabelaAgendamentos(doDia)}</div>`;
+    <div class="cartao" id="dia-sel"><h3>Agendamentos de ${dataBR(estadoAgenda.dia)}</h3>${botoesRota(estadoAgenda.dia)}${tabelaAgendamentos(doDia)}</div>
+    ${cartaoGoogleDia(g, googleDia[estadoAgenda.dia] || [])}`;
   ligarBotoesRota(el, estadoAgenda.dia);
+  const btG = $('#g-atualizar', el);
+  if (btG) btG.addEventListener('click', () => { btG.disabled = true; btG.textContent = 'Carregando Google...'; GCal.carregar(true).then(() => { if (el.isConnected) agenda(el); }); });
+  el.querySelectorAll('[data-gagendar]').forEach((b) => b.addEventListener('click', () => {
+    const o = (googleDia[estadoAgenda.dia] || []).find((x) => x.chave === b.dataset.gagendar);
+    if (!o) return;
+    const cli = palpiteCliente(`${o.titulo} ${o.local}`);
+    formAgendamento(null, { data: o.data, hora: o.hora || '08:00', clienteId: cli ? cli.id : '', servico: palpiteServico(`${o.titulo} ${o.descricao}`),
+      obs: [o.titulo, o.local, o.descricao].filter(Boolean).join('\n'), googleChave: o.chave });
+  }));
 
   const mudarMes = (delta) => {
     const d = new Date(estadoAgenda.ano, estadoAgenda.mes + delta, 1);
@@ -1565,6 +1588,44 @@ function agenda(el) {
     agenda(el);
     $('#dia-sel', el).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
+}
+
+// Cartão com os eventos do Google no dia escolhido.
+function cartaoGoogleDia(g, lista) {
+  if (g.situacao === 'desligada' || g.situacao === 'nada') return '';
+  let corpo;
+  if (g.situacao === 'carregando') corpo = '<div class="vazio">Buscando a agenda do Google...</div>';
+  else if (g.situacao === 'erro') corpo = `<p class="erro">Não foi possível ler a agenda do Google: ${esc(g.erro)}</p>`;
+  else if (!lista.length) corpo = '<div class="vazio">Nenhum evento no Google neste dia.</div>';
+  else {
+    const podeAgendar = DB.pode('agenda');
+    corpo = `<div class="g-lista">${lista.map((o) => `<div class="g-item">
+      <div class="g-hora">${o.diaTodo ? 'Dia todo' : `${esc(o.hora)}${o.horaFim ? `<br><small>até ${esc(o.horaFim)}</small>` : ''}`}</div>
+      <div class="g-texto"><b>${esc(o.titulo)}</b>${o.local ? `<div class="ajuda" style="margin:2px 0 0">${esc(o.local)}</div>` : ''}
+        ${o.descricao ? `<div class="g-desc">${esc(o.descricao)}</div>` : ''}</div>
+      ${podeAgendar ? `<button class="btn sec peq" data-gagendar="${esc(o.chave)}" title="Criar um agendamento no sistema com estes dados">Agendar no sistema</button>` : ''}
+    </div>`).join('')}</div>`;
+  }
+  return `<div class="cartao"><h3><span class="g-marca"></span>Agenda do Google — ${dataBR(estadoAgenda.dia)}</h3>${corpo}</div>`;
+}
+
+// Tenta achar o cliente pelo nome escrito no evento do Google (fica o nome mais longo que aparecer no texto).
+function palpiteCliente(texto) {
+  const limpar = (x) => normalizar(x || '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = ` ${limpar(texto)} `;
+  let melhor = null, tam = 0;
+  for (const c of DB.listar('clientes')) {
+    const n = limpar(c.nome);
+    if (n.length >= 6 && n.length > tam && t.includes(` ${n} `)) { melhor = c; tam = n.length; }
+  }
+  return melhor;
+}
+function palpiteServico(texto) {
+  const t = normalizar(texto);
+  const achado = [['caixa', 'Limpeza de caixa d\'água'], ['desrat', 'Desratização'], ['rato', 'Desratização'], ['cupim', 'Descupinização'], ['descup', 'Descupinização'],
+    ['escorpi', 'Controle de escorpiões'], ['saniti', 'Sanitização'], ['retorno', 'Retorno / garantia'], ['garantia', 'Retorno / garantia'], ['dedet', 'Dedetização']]
+    .find(([k]) => t.includes(k));
+  return achado ? achado[1] : '';
 }
 
 function ligarAcoesAgendamento(el) {
@@ -3045,6 +3106,47 @@ function baixarBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 // Backups automáticos: o servidor guarda uma cópia de tudo todo dia de madrugada (as 14 mais recentes).
+// Liga a agenda do Google pelo endereço secreto iCal (guardado só no servidor).
+async function painelGoogle(caixa) {
+  const desenhar = (ligada, msg = '', erro = false) => {
+    caixa.innerHTML = `<h3>Agenda do Google</h3>
+      <p>Os eventos da agenda do Google aparecem na <b>Agenda</b> do sistema, em roxo, só para consulta. Em cada evento
+        há o botão <b>Agendar no sistema</b>, que cria o agendamento já preenchido.</p>
+      ${ligada ? '<p><span class="tag verde">Ligada</span> A agenda do Google está aparecendo na Agenda.</p>' : '<p><span class="tag cinza">Desligada</span></p>'}
+      <details class="g-ajuda" ${ligada ? '' : 'open'}><summary>Como pegar o endereço secreto</summary>
+        <ol>
+          <li>No <b>computador</b>, abra <b>calendar.google.com</b> com a conta da empresa.</li>
+          <li>Na lateral esquerda, em <b>Minhas agendas</b>, passe o mouse na agenda, clique nos <b>três pontinhos</b> e em <b>Configurações e compartilhamento</b>.</li>
+          <li>Desça até <b>Integrar agenda</b> e copie o <b>Endereço secreto no formato iCal</b> (clique no ícone de copiar; termina em <b>.ics</b>).</li>
+          <li>Cole aqui embaixo e clique em <b>Ligar</b>.</li>
+        </ol>
+        <p class="ajuda">Esse endereço é como uma senha: não mande para ninguém. Ele fica guardado só no servidor.
+          Se um dia vazar, no mesmo lugar do Google clique em <b>Redefinir</b> e cole o novo aqui.</p>
+      </details>
+      <div class="form"><label class="full">Endereço secreto no formato iCal<input id="g-url" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" autocomplete="off"></label></div>
+      ${msg ? `<p class="${erro ? 'erro' : 'ajuda'}">${esc(msg)}</p>` : ''}
+      <div class="form-acoes">${ligada ? '<button class="btn sec perigo-texto" id="g-desligar">Desligar</button>' : ''}
+        <button class="btn" id="g-ligar">${ligada ? 'Trocar endereço' : 'Ligar'}</button></div>`;
+    $('#g-ligar', caixa).addEventListener('click', (e) => enviando(e.target, async () => {
+      const url = $('#g-url', caixa).value.trim();
+      if (!url) { desenhar(ligada, 'Cole o endereço secreto antes de ligar.', true); return; }
+      try {
+        const r = await DB.funcao('agenda-google', 'salvar', { url });
+        GCal.estado.situacao = 'nada';
+        desenhar(true, `Agenda ligada: ${(r.eventos || 0).toLocaleString('pt-BR')} eventos encontrados. Veja na Agenda.`);
+      } catch (err) { desenhar(ligada, err.message, true); }
+    }));
+    const bd = $('#g-desligar', caixa);
+    if (bd) bd.addEventListener('click', (e) => enviando(e.target, async () => {
+      if (!confirmar('Desligar a agenda do Google? Os agendamentos já criados no sistema continuam.')) return;
+      try { await DB.funcao('agenda-google', 'salvar', { url: '' }); GCal.estado.situacao = 'nada'; desenhar(false, 'Agenda do Google desligada.'); } catch (err) { desenhar(true, err.message, true); }
+    }));
+  };
+  try { desenhar((await DB.funcao('agenda-google', 'status')).configurado); } catch (err) {
+    caixa.innerHTML = `<h3>Agenda do Google</h3><p class="erro">Não foi possível consultar: ${esc(err.message)}</p>`;
+  }
+}
+
 async function painelBackups(caixa) {
   const tamanho = (b) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
   const dataHora = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -3143,6 +3245,7 @@ function configuracoes(el) {
   el.innerHTML = `
     <div class="cabecalho"><h2>Configurações</h2></div>
     ${DB.perfil().admin ? '<div class="cartao" id="cartao-backups"><h3>Backups automáticos</h3><div class="vazio">Carregando...</div></div>' : ''}
+    ${DB.perfil().admin ? '<div class="cartao" id="cartao-google"><h3>Agenda do Google</h3><div class="vazio">Carregando...</div></div>' : ''}
     <div class="cartao" id="cartao-certificado"><h3>Nota fiscal — certificado digital A1</h3><div class="vazio">Carregando...</div></div>
     <div class="cartao"><h3>Dados da empresa (aparecem nas ordens de serviço e laudos)</h3>
       <form class="form" id="form-cfg">
@@ -3190,6 +3293,7 @@ function configuracoes(el) {
       </div></div>`;
   painelCertificado($('#cartao-certificado', el));
   if (DB.perfil().admin) painelBackups($('#cartao-backups', el));
+  if (DB.perfil().admin) painelGoogle($('#cartao-google', el));
   $('#form-cfg', el).addEventListener('submit', (e) => {
     e.preventDefault();
     const dados = lerForm(e.target);

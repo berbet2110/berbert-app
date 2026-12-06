@@ -608,3 +608,14 @@ td.num, th.num { text-align: right; }
 .verif-selo.ok { background: #3f7417; } .verif-selo.vencido { background: #c27c0e; } .verif-selo.invalido { background: #b3261e; }
 .verif-dados { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; text-align: left; margin: 16px 0 0; }
 .verif-dados dt { color: #666; font-size: 13px; } .verif-dados dd { margin: 0; }
+/* Agenda do Google */
+.dia .ev.google { background: #ece5f7; color: #5b3a8c; }
+[data-tema="escuro"] .dia .ev.google { background: rgba(160,120,220,.18); color: #cdb6f0; }
+.g-marca { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #8e6cc4; margin-right: 8px; vertical-align: 1px; }
+.g-lista { display: grid; gap: 10px; }
+.g-item { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--borda, #e5e8e2); }
+.g-item:first-child { border-top: 0; padding-top: 0; }
+.g-hora { font-weight: 700; font-size: 14px; } .g-hora small { font-weight: 400; color: #777; }
+.g-desc { font-size: 13px; color: #666; white-space: pre-line; margin-top: 4px; max-height: 5.4em; overflow: hidden; }
+.g-ajuda { margin: 8px 0 12px; } .g-ajuda summary { cursor: pointer; font-weight: 600; } .g-ajuda ol { margin: 8px 0; padding-left: 20px; line-height: 1.6; }
+@media (max-width: 640px) { .g-item { grid-template-columns: 52px 1fr; } .g-item .btn { grid-column: 2; justify-self: start; } }

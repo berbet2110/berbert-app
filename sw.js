@@ -1,6 +1,6 @@
 // Service worker: guarda os arquivos do sistema para abrir mais rápido.
 // Os dados em si vêm sempre do banco (as requisições ao Supabase não passam pelo cache).
-const CACHE = 'berbert-v71';
+const CACHE = 'berbert-v72';
 const ARQUIVOS = [
   './', './index.html', './css/style.css', './manifest.json',
   './js/vendor/supabase.js', './js/config.js', './js/datas.js', './js/db.js', './js/faes.js', './js/ligacoes.js', './js/laudos.js', './js/extrato.js', './js/anotacoes.js', './js/vendor/qrcode.js', './js/pix.js', './js/contratos.js', './js/iscas.js', './js/monitoramento.js', './js/recomendacoes.js', './js/relatorios.js', './js/posatendimento.js', './js/rota.js', './js/gcal.js', './js/app.js', './os.html', './js/os.js',

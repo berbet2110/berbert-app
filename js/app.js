@@ -560,7 +560,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.7';
+const VERSAO_APP = '2026-12-06.8';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1503,10 +1503,11 @@ function historicoClienteHTML(c) {
 /* =====================================================================
    AGENDA
    ===================================================================== */
-const estadoAgenda = { ano: new Date().getFullYear(), mes: new Date().getMonth(), dia: hojeISO() };
+const estadoAgenda = { ano: new Date().getFullYear(), mes: new Date().getMonth(), dia: hojeISO(), visao: 'dia' };
+try { estadoAgenda.visao = localStorage.getItem('berbert-agenda-visao') === 'mes' ? 'mes' : 'dia'; } catch { /* sem armazenamento */ }
 
 function agenda(el) {
-  const { ano, mes } = estadoAgenda;
+  const { ano, mes, visao } = estadoAgenda;
   const primeiro = new Date(ano, mes, 1);
   const inicio = new Date(ano, mes, 1 - primeiro.getDay());
   const hoje = hojeISO();
@@ -1515,79 +1516,175 @@ function agenda(el) {
   Object.values(porDia).forEach((l) => l.sort((a, b) => (a.hora || '').localeCompare(b.hora || '')));
   // Agenda do Google (só leitura): eventos que já viraram agendamento aqui não aparecem de novo.
   const g = GCal.estado;
-  if (g.situacao === 'nada') GCal.carregar().then(() => { if (el.isConnected && $('#dia-sel', el)) agenda(el); });
+  if (g.situacao === 'nada') GCal.carregar().then(() => { if (el.isConnected && $('#agenda-corpo', el)) agenda(el); });
   const jaAgendados = new Set(DB.listar('agendamentos').map((a) => a.googleChave).filter(Boolean));
   const googleDia = {};
   if (g.situacao === 'ok') {
-    GCal.ocorrencias(g.eventos, isoData(inicio), isoData(new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + 41)))
+    const de = visao === 'dia' ? estadoAgenda.dia : isoData(inicio);
+    const ate = visao === 'dia' ? estadoAgenda.dia : isoData(new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + 41));
+    GCal.ocorrencias(g.eventos, de, ate)
       .filter((o) => !jaAgendados.has(o.chave)).forEach((o) => (googleDia[o.data] = googleDia[o.data] || []).push(o));
   }
-
-  let dias = '';
-  for (let i = 0; i < 42; i++) {
-    const d = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + i);
-    const iso = isoData(d);
-    const evs = porDia[iso] || [];
-    const gEvs = googleDia[iso] || [];
-    const total = evs.length + gEvs.length;
-    dias += `<div class="dia ${d.getMonth() !== mes ? 'fora' : ''} ${iso === hoje ? 'hoje' : ''} ${iso === estadoAgenda.dia ? 'sel' : ''}" data-dia="${iso}">
-      <div class="n">${d.getDate()}</div>
-      ${evs.slice(0, 3).map((a) => `<div class="ev ${a.status}">${esc(a.hora)} ${esc(nomeCliente(a.clienteId))}</div>`).join('')}
-      ${gEvs.slice(0, Math.max(0, 3 - evs.length)).map((o) => `<div class="ev google" title="Agenda do Google">${esc(o.hora)} ${esc(o.titulo)}</div>`).join('')}
-      ${total > 3 ? `<div class="ev">+${total - 3}</div>` : ''}
-    </div>`;
-  }
-  const tituloMes = primeiro.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
   const doDia = porDia[estadoAgenda.dia] || [];
+  const gDoDia = googleDia[estadoAgenda.dia] || [];
+
+  const titulo = visao === 'dia'
+    ? new Date(`${estadoAgenda.dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase())
+    : primeiro.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
+  const rotulo = visao === 'dia' ? ['Dia anterior', 'Próximo dia'] : ['Mês anterior', 'Próximo mês'];
+
+  let corpo;
+  if (visao === 'dia') corpo = agendaDiaHTML(doDia, gDoDia, g);
+  else {
+    let dias = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + i);
+      const iso = isoData(d);
+      const evs = porDia[iso] || [];
+      const gEvs = googleDia[iso] || [];
+      const total = evs.length + gEvs.length;
+      dias += `<div class="dia ${d.getMonth() !== mes ? 'fora' : ''} ${iso === hoje ? 'hoje' : ''} ${iso === estadoAgenda.dia ? 'sel' : ''}" data-dia="${iso}">
+        <div class="n">${d.getDate()}</div>
+        ${evs.slice(0, 3).map((a) => `<div class="ev ${a.status}">${esc(a.hora)} ${esc(nomeCliente(a.clienteId))}</div>`).join('')}
+        ${gEvs.slice(0, Math.max(0, 3 - evs.length)).map((o) => `<div class="ev google" title="Agenda do Google">${esc(o.hora)} ${esc(o.titulo)}</div>`).join('')}
+        ${total > 3 ? `<div class="ev">+${total - 3}</div>` : ''}
+      </div>`;
+    }
+    corpo = `
+      <div class="cartao">
+        <div class="calendario">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => `<div class="dsem">${d}</div>`).join('')}${dias}</div>
+      </div>
+      <div class="cartao" id="dia-sel"><div class="cab-dia"><h3>Agendamentos de ${dataBR(estadoAgenda.dia)}</h3>
+        <button class="btn sec peq" id="abrir-dia">Abrir o dia</button></div>${botoesRota(estadoAgenda.dia)}${tabelaAgendamentos(doDia)}</div>
+      ${cartaoGoogleDia(g, gDoDia)}`;
+  }
 
   el.innerHTML = `
     <div class="cabecalho"><h2>Agenda</h2>
-      <div class="cal-nav">
-        <button class="btn sec" id="ant" aria-label="Mês anterior">&lsaquo;</button><strong>${tituloMes}</strong><button class="btn sec" id="prox" aria-label="Próximo mês">&rsaquo;</button>
-        <button class="btn sec" id="hoje">Hoje</button>
+      <div class="acoes">
         ${g.situacao === 'ok' || g.situacao === 'erro' || g.situacao === 'carregando' ? `<button class="btn sec" id="g-atualizar" title="Buscar de novo os eventos da agenda do Google">${g.situacao === 'carregando' ? 'Carregando Google...' : 'Atualizar Google'}</button>` : ''}
         <button class="btn" id="novo">+ Agendar</button>
       </div></div>
-    <div class="cartao">
-      <div class="calendario">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => `<div class="dsem">${d}</div>`).join('')}${dias}</div>
+    <div class="agenda-barra">
+      <div class="seg-visao" role="group" aria-label="Visualização">
+        <button class="${visao === 'dia' ? 'ativo' : ''}" data-visao="dia">Dia</button><button class="${visao === 'mes' ? 'ativo' : ''}" data-visao="mes">Mês</button>
+      </div>
+      <div class="agenda-nav">
+        <button class="btn sec" id="ant" aria-label="${rotulo[0]}" title="${rotulo[0]}">&lsaquo;</button>
+        <strong class="cal-titulo">${titulo}</strong>
+        <button class="btn sec" id="prox" aria-label="${rotulo[1]}" title="${rotulo[1]}">&rsaquo;</button>
+      </div>
+      <div class="agenda-ir">
+        <button class="btn sec" id="hoje">Hoje</button>
+        ${visao === 'dia' ? `<input type="date" id="ir-data" value="${estadoAgenda.dia}" aria-label="Ir para a data" title="Ir para a data">` : ''}
+      </div>
     </div>
-    <div class="cartao" id="dia-sel"><h3>Agendamentos de ${dataBR(estadoAgenda.dia)}</h3>${botoesRota(estadoAgenda.dia)}${tabelaAgendamentos(doDia)}</div>
-    ${cartaoGoogleDia(g, googleDia[estadoAgenda.dia] || [])}`;
+    <div id="agenda-corpo">${corpo}</div>`;
+
   ligarBotoesRota(el, estadoAgenda.dia);
+  const irDia = (iso) => {
+    const [a, m] = iso.split('-').map(Number);
+    Object.assign(estadoAgenda, { dia: iso, ano: a, mes: m - 1 });
+    agenda(el);
+  };
   const btG = $('#g-atualizar', el);
   if (btG) btG.addEventListener('click', () => { btG.disabled = true; btG.textContent = 'Carregando Google...'; GCal.carregar(true).then(() => { if (el.isConnected) agenda(el); }); });
   el.querySelectorAll('[data-gagendar]').forEach((b) => b.addEventListener('click', () => {
-    const o = (googleDia[estadoAgenda.dia] || []).find((x) => x.chave === b.dataset.gagendar);
+    const o = gDoDia.find((x) => x.chave === b.dataset.gagendar);
     if (!o) return;
     const cli = palpiteCliente(`${o.titulo} ${o.local}`);
     formAgendamento(null, { data: o.data, hora: o.hora || '08:00', clienteId: cli ? cli.id : '', servico: palpiteServico(`${o.titulo} ${o.descricao}`),
       obs: [o.titulo, o.local, o.descricao].filter(Boolean).join('\n'), googleChave: o.chave });
   }));
-
-  const mudarMes = (delta) => {
+  el.querySelectorAll('[data-visao]').forEach((b) => b.addEventListener('click', () => {
+    estadoAgenda.visao = b.dataset.visao;
+    try { localStorage.setItem('berbert-agenda-visao', estadoAgenda.visao); } catch { /* sem armazenamento */ }
+    irDia(estadoAgenda.dia);
+  }));
+  const mover = (delta) => {
+    if (estadoAgenda.visao === 'dia') { irDia(somarDias(estadoAgenda.dia, delta)); return; }
     const d = new Date(estadoAgenda.ano, estadoAgenda.mes + delta, 1);
     estadoAgenda.ano = d.getFullYear();
     estadoAgenda.mes = d.getMonth();
     agenda(el);
   };
-  $('#ant', el).addEventListener('click', () => mudarMes(-1));
-  $('#prox', el).addEventListener('click', () => mudarMes(1));
-  $('#hoje', el).addEventListener('click', () => {
-    const d = new Date();
-    Object.assign(estadoAgenda, { ano: d.getFullYear(), mes: d.getMonth(), dia: hojeISO() });
-    agenda(el);
-  });
+  $('#ant', el).addEventListener('click', () => mover(-1));
+  $('#prox', el).addEventListener('click', () => mover(1));
+  $('#hoje', el).addEventListener('click', () => irDia(hojeISO()));
+  const irData = $('#ir-data', el);
+  if (irData) irData.addEventListener('change', () => { if (irData.value) irDia(irData.value); });
   $('#novo', el).addEventListener('click', () => formAgendamento(null, { data: estadoAgenda.dia }));
-  $('.calendario', el).addEventListener('click', (e) => {
+  el.querySelectorAll('[data-novo-hora]').forEach((b) => b.addEventListener('click', () => formAgendamento(null, { data: estadoAgenda.dia, hora: b.dataset.novoHora })));
+  const abrir = $('#abrir-dia', el);
+  if (abrir) abrir.addEventListener('click', () => { el.querySelector('[data-visao="dia"]').click(); });
+  const cal = $('.calendario', el);
+  if (cal) cal.addEventListener('click', (e) => {
     const d = e.target.closest('[data-dia]');
     if (!d) return;
-    estadoAgenda.dia = d.dataset.dia;
-    const [a, m] = d.dataset.dia.split('-').map(Number);
-    estadoAgenda.ano = a;
-    estadoAgenda.mes = m - 1;
-    agenda(el);
+    irDia(d.dataset.dia);
     $('#dia-sel', el).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
+}
+
+// Visão diária, no estilo da agenda do Google: uma linha por hora com os agendamentos do sistema e os eventos do Google.
+function agendaDiaHTML(doDia, gDoDia, g) {
+  const horaDe = (h) => (/^\d{1,2}:/.test(h || '') ? parseInt(h, 10) : null);
+  const diaTodo = gDoDia.filter((o) => o.diaTodo);
+  const semHora = doDia.filter((a) => horaDe(a.hora) === null);
+  const horas = [...doDia.map((a) => horaDe(a.hora)), ...gDoDia.filter((o) => !o.diaTodo).map((o) => horaDe(o.hora))].filter((h) => h !== null);
+  const de = Math.min(7, ...horas);
+  const ate = Math.max(18, ...horas);
+  const agora = new Date();
+  const ehHoje = estadoAgenda.dia === hojeISO();
+  const podeAgendar = DB.pode('agenda');
+
+  const cartaoSistema = (a) => {
+    const cli = DB.obter('clientes', a.clienteId);
+    const end = cli ? [cli.logradouro && `${cli.logradouro}${cli.numero ? `, ${cli.numero}` : ''}`, cli.bairro, cli.cidade].filter(Boolean).join(' - ') : '';
+    return `<div class="evd sistema ${esc(a.status)}">
+      <div class="evd-topo"><b>${esc(a.hora || '')} ${esc(nomeCliente(a.clienteId))}</b>${tag(a.status, STATUS_AG)}</div>
+      <div class="evd-info">${[a.servico, a.tecnico && `Técnico: ${a.tecnico}`].filter(Boolean).map(esc).join(' · ')}</div>
+      ${end ? `<div class="evd-info">${esc(end)}</div>` : ''}
+      ${a.obs ? `<div class="evd-desc">${esc(a.obs)}</div>` : ''}
+      <div class="acoes">
+        ${a.status === 'agendado' ? `<button class="btn peq" data-ag="concluir" data-id="${a.id}">Concluir</button>` : ''}
+        ${DB.pode('laudos') ? `<button class="btn sec peq" data-ag="laudo" data-id="${a.id}">Laudo</button>` : ''}
+        ${DB.pode('financeiro') ? `<button class="btn sec peq" data-ag="receita" data-id="${a.id}">Lançar $</button>` : ''}
+        <button class="btn sec peq" data-ag="editar" data-id="${a.id}">Editar</button>
+        <button class="btn sec peq" data-ag="excluir" data-id="${a.id}">Excluir</button>
+      </div></div>`;
+  };
+  const cartaoGoogle = (o) => `<div class="evd google">
+      <div class="evd-topo"><b>${o.diaTodo ? '' : `${esc(o.hora)}${o.horaFim ? `–${esc(o.horaFim)}` : ''} `}${esc(o.titulo)}</b><span class="tag roxo">Google</span></div>
+      ${o.local ? `<div class="evd-info">${esc(o.local)}</div>` : ''}
+      ${o.descricao ? `<div class="evd-desc">${esc(o.descricao)}</div>` : ''}
+      ${podeAgendar ? `<div class="acoes"><button class="btn sec peq" data-gagendar="${esc(o.chave)}">Agendar no sistema</button></div>` : ''}
+    </div>`;
+
+  let linhas = '';
+  for (let h = de; h <= ate; h++) {
+    const sis = doDia.filter((a) => horaDe(a.hora) === h);
+    const goo = gDoDia.filter((o) => !o.diaTodo && horaDe(o.hora) === h);
+    const atual = ehHoje && agora.getHours() === h;
+    const hh = `${String(h).padStart(2, '0')}:00`;
+    linhas += `<div class="hora-linha ${atual ? 'agora' : ''}">
+      <div class="hora-rot">${hh}</div>
+      <div class="hora-evs">${sis.map(cartaoSistema).join('')}${goo.map(cartaoGoogle).join('')}
+        ${!sis.length && !goo.length && podeAgendar ? `<button class="hora-vazia" data-novo-hora="${hh}" title="Agendar às ${hh}" aria-label="Agendar às ${hh}"></button>` : ''}</div>
+    </div>`;
+  }
+  const avisoGoogle = g.situacao === 'carregando' ? '<p class="ajuda">Buscando a agenda do Google...</p>'
+    : g.situacao === 'erro' ? `<p class="erro">Não foi possível ler a agenda do Google: ${esc(g.erro)}</p>` : '';
+  const total = doDia.length + gDoDia.length;
+  return `
+    <div class="cartao" id="dia-sel">
+      <div class="cab-dia"><h3>${total ? `${total} compromisso${total > 1 ? 's' : ''}` : 'Nenhum compromisso'}</h3>
+        <span class="legenda"><i class="lg-sis"></i>Sistema <i class="lg-goo"></i>Google</span></div>
+      ${botoesRota(estadoAgenda.dia)}
+      ${avisoGoogle}
+      ${diaTodo.length || semHora.length ? `<div class="hora-linha dia-todo"><div class="hora-rot">Dia todo</div><div class="hora-evs">${semHora.map(cartaoSistema).join('')}${diaTodo.map(cartaoGoogle).join('')}</div></div>` : ''}
+      <div class="agenda-dia">${linhas}</div>
+    </div>`;
 }
 
 // Cartão com os eventos do Google no dia escolhido.

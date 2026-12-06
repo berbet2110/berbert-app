@@ -16,7 +16,7 @@ const DB = (() => {
     ['ligacoes', 'Ligações'],
     ['contratos', 'Contratos'],
     ['estoque', 'Estoque'],
-    ['relatorios', 'Relatórios e comissão'],
+    ['relatorios', 'Relatórios'],
   ];
 
   let sb = null;

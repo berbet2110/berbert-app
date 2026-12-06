@@ -562,7 +562,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.2';
+const VERSAO_APP = '2026-12-06.3';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2539,9 +2539,6 @@ const DEF_CADASTRO = {
       ${campo('Telefone / WhatsApp', 'telefone', x.telefone, 'tel')}${campo('Nº registro no conselho de classe', 'registro', x.registro, 'text', 'placeholder="Ex.: CRQ 123456"')}
       <div class="full permissoes"><b>Funções na ordem de serviço</b><div class="grade-perm">
         ${FUNCOES_COLAB.map(([k, r]) => `<label class="check"><input type="checkbox" name="f_${k}" ${(x.funcoes || []).includes(k) ? 'checked' : ''}> ${r}</label>`).join('')}</div></div>
-      <h3 class="full secao">Comissão</h3>
-      ${campo('% sobre vendas (OS em que é o vendedor)', 'comissaoVenda', x.comissaoVenda, 'number', 'step="0.01" min="0" max="100"')}
-      ${campo('% sobre serviços executados (OS em que é o técnico)', 'comissaoExecucao', x.comissaoExecucao, 'number', 'step="0.01" min="0" max="100"')}
       <h3 class="full secao">Saúde e segurança</h3>
       ${campo('ASO — validade do exame', 'asoValidade', x.asoValidade, 'date')}
       <div class="full secao-form" data-linhas="treinamentos"><b>Treinamentos</b>${editorLinhas(COLS_TREINAMENTO, x.treinamentos || [])}</div>
@@ -2551,7 +2548,7 @@ const DEF_CADASTRO = {
       const resto = { ...d };
       const funcoes = FUNCOES_COLAB.map(([k]) => k).filter((k) => resto['f_' + k]);
       FUNCOES_COLAB.forEach(([k]) => delete resto['f_' + k]);
-      return { ...resto, funcoes, comissaoVenda: num(resto.comissaoVenda), comissaoExecucao: num(resto.comissaoExecucao) };
+      return { ...resto, funcoes };
     },
   },
   produtos: {

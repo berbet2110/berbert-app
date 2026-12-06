@@ -1,7 +1,5 @@
 /* Relatórios do negócio (faturamento por mês, serviço, cidade, vendedor e técnico; ticket médio; clientes para
-   renovar) e comissão de técnicos e vendedores. A base são as ordens de serviço FINALIZADAS, pela data da OS.
-   Comissão: cada colaborador tem no cadastro o % sobre as vendas (OS em que é o vendedor) e o % sobre os serviços
-   que executou (OS em que é o técnico / controlador de pragas). */
+   renovar). A base são as ordens de serviço FINALIZADAS, pela data da OS. */
 
 const nomeChave = (s) => normalizar(s).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 const nomeColab = (id) => ((DB.catalogo('colaboradores').find((c) => c.id === id) || {}).nome || '');
@@ -59,7 +57,8 @@ function agrupar(lista, chave) {
 function relatorios(el) {
   if (!estadoRel) estadoRel = carregarEstado('relatorios', { aba: 'faturamento', periodo: '12m', de: '', ate: '' });
   const [de, ate] = intervaloRel();
-  const abas = [['faturamento', 'Faturamento'], ['renovar', 'Clientes para renovar'], ['comissao', 'Comissão']];
+  if (estadoRel.aba === 'comissao') estadoRel.aba = 'faturamento';
+  const abas = [['faturamento', 'Faturamento'], ['renovar', 'Clientes para renovar']];
   el.innerHTML = `
     <div class="cabecalho"><h2>Relatórios</h2></div>
     <div class="abas">${abas.map(([k, r]) => `<button class="aba ${estadoRel.aba === k ? 'ativa' : ''}" data-aba="${k}">${r}</button>`).join('')}</div>
@@ -69,9 +68,8 @@ function relatorios(el) {
       <span class="ajuda">${dataBR(de)} a ${dataBR(ate)} · ordens de serviço finalizadas</span></div>` : ''}
     <div id="rel-corpo"></div>`;
   const corpo = $('#rel-corpo', el);
-  if (estadoRel.aba === 'faturamento') relFaturamento(corpo, de, ate);
-  else if (estadoRel.aba === 'renovar') relRenovar(corpo);
-  else relComissao(corpo, de, ate);
+  if (estadoRel.aba === 'renovar') relRenovar(corpo);
+  else relFaturamento(corpo, de, ate);
 
   $('.abas', el).addEventListener('click', (e) => {
     const b = e.target.closest('[data-aba]');
@@ -177,42 +175,3 @@ function relRenovar(el) {
 }
 const estadoRenovar = { pagina: 1 };
 
-function relComissao(el, de, ate) {
-  const lista = osFinalizadas(de, ate);
-  const colabs = DB.catalogo('colaboradores');
-  const linhas = new Map(); // id do colaborador (ou nome) -> resumo
-  const linha = (chave, nome, c) => {
-    if (!linhas.has(chave)) linhas.set(chave, { nome, c, venda: [], exec: [] });
-    return linhas.get(chave);
-  };
-  lista.forEach((o) => {
-    if (o.vendedor) { const c = colabPorNome(o.vendedor); linha(c ? c.id : 'v:' + nomeChave(o.vendedor), c ? c.nome : o.vendedor, c).venda.push(o); }
-    if (o.controlador) { const c = colabs.find((x) => x.id === o.controlador); if (c) linha(c.id, c.nome, c).exec.push(o); }
-  });
-  const soma = (l) => l.reduce((s, o) => s + totalOrcamento(o), 0);
-  const res = [...linhas.values()].map((r) => {
-    const pv = num((r.c || {}).comissaoVenda), pe = num((r.c || {}).comissaoExecucao);
-    const bv = soma(r.venda), be = soma(r.exec);
-    return { ...r, pv, pe, bv, be, total: (bv * pv + be * pe) / 100 };
-  }).sort((a, b) => b.total - a.total || (b.bv + b.be) - (a.bv + a.be));
-  const semPct = res.filter((r) => !r.pv && !r.pe).length;
-  el.innerHTML = `
-    <p class="ajuda">O percentual de cada pessoa fica em <b>Cadastros → Colaboradores</b>: "% sobre vendas" (OS em que ela é a vendedora) e "% sobre serviços executados" (OS em que ela é o técnico).
-      ${semPct ? `${semPct} pessoa(s) ainda estão sem percentual cadastrado.` : ''}</p>
-    <div class="cartao" style="padding:0">${res.length ? `<div class="tabela-wrap"><table><thead><tr><th>Colaborador</th>
-      <th class="num">OS vendidas</th><th class="num">Valor vendido</th><th class="num">%</th>
-      <th class="num">OS executadas</th><th class="num">Valor executado</th><th class="num">%</th><th class="num">Comissão</th><th></th></tr></thead><tbody>
-      ${res.map((r, i) => `<tr><td>${esc(r.nome)}${r.c ? '' : ' <small class="tag cinza">fora do cadastro</small>'}</td>
-        <td class="num">${r.venda.length}</td><td class="num">${moeda(r.bv)}</td><td class="num">${r.pv ? r.pv.toLocaleString('pt-BR') + '%' : '—'}</td>
-        <td class="num">${r.exec.length}</td><td class="num">${moeda(r.be)}</td><td class="num">${r.pe ? r.pe.toLocaleString('pt-BR') + '%' : '—'}</td>
-        <td class="num"><b>${moeda(r.total)}</b></td><td><button class="btn sec peq" data-ver="${i}">Ver OS</button></td></tr>`).join('')}
-      <tr><td colspan="7" class="num"><b>Total</b></td><td class="num"><b>${moeda(res.reduce((s, r) => s + r.total, 0))}</b></td><td></td></tr>
-    </tbody></table></div>` : '<div class="vazio">Nenhuma ordem finalizada no período.</div>'}</div>`;
-  el.querySelectorAll('[data-ver]').forEach((b) => b.addEventListener('click', () => {
-    const r = res[Number(b.dataset.ver)];
-    const todas = [...r.venda.map((o) => [o, 'Venda', r.pv]), ...r.exec.map((o) => [o, 'Execução', r.pe])].sort((a, b2) => a[0].data.localeCompare(b2[0].data));
-    abrirModal(`Comissão — ${r.nome} (${dataBR(de)} a ${dataBR(ate)})`, `<div class="tabela-wrap"><table><thead><tr><th>OS</th><th>Data</th><th>Cliente</th><th>Tipo</th><th class="num">Valor</th><th class="num">Comissão</th></tr></thead><tbody>
-      ${todas.map(([o, t, p]) => `<tr><td>${esc(o.numero)}</td><td>${dataBR(o.data)}</td><td>${esc(nomeCliente(o.clienteId))}</td><td>${t}</td><td class="num">${moeda(totalOrcamento(o))}</td><td class="num">${moeda((totalOrcamento(o) * p) / 100)}</td></tr>`).join('')}
-    </tbody></table></div>`);
-  }));
-}

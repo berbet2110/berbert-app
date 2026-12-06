@@ -176,7 +176,6 @@ const ICONES = {
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   seta: '<path d="m18 15-6-6-6 6"/>',
   relatorios: '<path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/>',
-  posatendimento: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
 };
 const icone = (nome) => `<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome]}</svg>`;
 
@@ -293,7 +292,6 @@ const ROTAS = [
   // Página de um laudo: 'laudo/<id>', 'laudo/novo' (dedetização) ou 'laudo/novo-caixa' (caixa d'água).
   { rota: 'laudo', titulo: 'Laudo', modulo: 'laudos', fn: paginaLaudo, foraDoMenu: true, menu: 'laudos' },
   { rota: 'financeiro', titulo: 'Financeiro', modulo: 'financeiro', fn: financeiro },
-  { rota: 'posatendimento', titulo: 'Pós-atendimento', modulo: 'orcamentos', fn: posatendimento },
   { rota: 'relatorios', titulo: 'Relatórios', modulo: 'relatorios', fn: relatorios },
   { rota: 'ligacoes', titulo: 'Ligações', modulo: 'ligacoes', fn: ligacoes },
   // Página de uma ordem/orçamento: 'orcamento/<id>' (ou 'orcamento/novo').
@@ -560,7 +558,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.9';
+const VERSAO_APP = '2026-12-06.10';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2732,15 +2730,13 @@ function pendenciasColab(id) {
   if (p.length) return '<span class="tag amarelo">Vence em breve</span>';
   return c.asoValidade || (c.treinamentos || []).length ? '<span class="tag verde">Em dia</span>' : '';
 }
-// Avisos do painel: funcionários e pós-atendimento.
+// Avisos do painel: funcionários.
 function avisosPainel() {
   const linhas = [];
   if (DB.perfil() && DB.perfil().admin) {
     const f = pendenciasFuncionarios();
     if (f.length) linhas.push([`<b>Funcionários:</b> ${f.slice(0, 3).map((x) => `${esc(x.o)} de ${esc(x.c.nome.split(' ')[0])} ${x.vencido ? 'vencido' : 'vence'} em ${dataBR(x.data)}`).join('; ')}${f.length > 3 ? ` e mais ${f.length - 3}` : ''}.`, 'cadastros', 'Ver colaboradores', f.some((x) => x.vencido)]);
   }
-  const pos = typeof pendentesPos === 'function' ? pendentesPos().length : 0;
-  if (pos) linhas.push([`<b>Pós-atendimento:</b> ${pos} cliente(s) atendido(s) recentemente ainda sem a mensagem de acompanhamento.`, 'posatendimento', 'Enviar mensagens', false]);
   return linhas.map(([t, rota, botao, alerta]) => `<div class="cartao aviso-linha ${alerta ? 'alerta' : ''}"><span>${t}</span>
     <button class="btn sec" data-ir="${rota}"${rota === 'cadastros' ? ' data-aba-cad="colaboradores"' : ''}>${botao}</button></div>`).join('');
 }
@@ -3435,7 +3431,6 @@ function configuracoes(el) {
           <div id="assin-previa">${c.assinaturaRT ? `<img src="${esc(c.assinaturaRT)}" alt="Assinatura">` : '<small>Nenhuma assinatura cadastrada.</small>'}</div>
           <label class="btn sec peq">Enviar imagem da assinatura<input type="file" id="assin-arquivo" accept="image/*" hidden></label>
           ${c.assinaturaRT ? '<button type="button" class="btn sec peq perigo-texto" id="assin-remover">Remover</button>' : ''}</div>
-        ${campo('Link de avaliação no Google (pós-atendimento)', 'linkAvaliacao', c.linkAvaliacao, 'url', 'full placeholder="https://g.page/r/.../review"')}
         <h3 class="full secao">PIX para receber dos clientes</h3>
         ${campo('Chave PIX — serviços COM nota fiscal', 'pixChave', c.pixChave, 'text', 'placeholder="CNPJ, e-mail, telefone ou chave aleatória"')}
         ${campo('Chave PIX — serviços SEM nota fiscal', 'pixChaveSemNF', c.pixChaveSemNF, 'text', 'placeholder="Ex.: e-mail"')}

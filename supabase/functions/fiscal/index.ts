@@ -3,7 +3,7 @@
 //   { acao: 'certificado-enviar', pfx: base64, senha }    -> valida e guarda o certificado (só administrador)
 //   { acao: 'nfse-config' }                               -> parâmetros da NFS-e (qualquer usuário ativo)
 //   { acao: 'nfse-salvar-config', config }                -> altera os parâmetros (só administrador)
-//   { acao: 'nfse-emitir', osId, valor, descricao }       -> monta, assina e envia a DPS; grava a nota na OS
+//   { acao: 'nfse-emitir', clienteId, osId?, valor, descricao } -> monta, assina e envia a DPS; grava em notas (e na OS)
 //   { acao: 'nfse-pdf', chave, ambiente }                 -> DANFSe (PDF) da nota
 // A ida e volta com a Receita passa pelo repassador do Vercel (api/sefin.js), porque o servidor da
 // Receita pede o certificado no meio da conexão e o Deno não aceita isso.
@@ -109,7 +109,7 @@ async function gravarConfigNfse(cfg: Record<string, unknown>) {
 // Chave privada e certificado do titular (PEM) a partir do .pfx guardado.
 async function certificadoPem() {
   const { data: arq, error } = await admin.storage.from('certificados').download('a1.pfx');
-  if (error || !arq) throw new Error('Certificado digital não encontrado. Envie o A1 em Configurações.');
+  if (error || !arq) throw new Error('Certificado digital não encontrado. Envie o A1 em Notas fiscais → Configurações da nota.');
   const { data: s } = await admin.from('fiscal_segredos').select('valor').eq('chave', 'senha_a1').single();
   const senha = await decifrar(s!.valor);
   const bytes = new Uint8Array(await arq.arrayBuffer());
@@ -119,7 +119,7 @@ async function certificadoPem() {
   const certs = bags(forge.pki.oids.certBag).map((b: { cert: forge.pki.Certificate }) => b.cert);
   const pub = forge.pki.publicKeyToPem(forge.pki.setRsaPublicKey(chave.key.n, chave.key.e));
   const titular = certs.find((c: forge.pki.Certificate) => forge.pki.publicKeyToPem(c.publicKey) === pub) || certs[0];
-  if (new Date(titular.validity.notAfter) < new Date()) throw new Error('O certificado digital venceu. Envie o novo em Configurações.');
+  if (new Date(titular.validity.notAfter) < new Date()) throw new Error('O certificado digital venceu. Envie o novo em Notas fiscais → Configurações da nota.');
   return { key: forge.pki.privateKeyToPem(chave.key), cert: forge.pki.certificateToPem(titular) };
 }
 
@@ -169,11 +169,19 @@ const ERROS_AJUDA: Record<string, string> = {
 async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown>) {
   const cfg = await lerConfigNfse();
   const amb = String(cfg.ambiente) === '1' ? '1' : '2';
-  const { data: linha } = await admin.from('orcamentos').select('dados').eq('id', String(corpo.osId || '')).maybeSingle();
-  if (!linha) throw new Error('Ordem de serviço não encontrada.');
-  const os = linha.dados || {};
-  if (os.nfse?.chave && String(os.nfse.ambiente) === amb) throw new Error(`Esta ordem já tem a NFS-e nº ${os.nfse.numero || ''}.`);
-  const { data: cl } = await admin.from('clientes').select('dados').eq('id', os.clienteId).maybeSingle();
+  // A nota pode ser ligada a uma ordem de serviço (opcional) ou avulsa, só com o cliente.
+  const osId = String(corpo.osId || '');
+  let os: Record<string, any> | null = null;
+  if (osId) {
+    const { data: linha } = await admin.from('orcamentos').select('dados').eq('id', osId).maybeSingle();
+    if (!linha) throw new Error('Ordem de serviço não encontrada.');
+    os = linha.dados || {};
+    if (os!.nfse?.chave && String(os!.nfse.ambiente) === amb) throw new Error(`Esta ordem já tem a NFS-e nº ${os!.nfse.numero || ''}.`);
+  }
+  const clienteId = String(os?.clienteId || corpo.clienteId || '');
+  if (!clienteId) throw new Error('Escolha o cliente da nota.');
+  const { data: cl } = await admin.from('clientes').select('dados').eq('id', clienteId).maybeSingle();
+  if (!cl) throw new Error('Cliente não encontrado.');
   const cli = cl?.dados || {};
   const doc = digitos(cli.documento);
   if (doc && doc.length !== 11 && doc.length !== 14) throw new Error('O CPF/CNPJ do cliente está incompleto. Corrija no cadastro do cliente.');
@@ -226,9 +234,12 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
     chave: j.chaveAcesso, numero: (xmlNota.match(/<nNFSe>(\d+)<\/nNFSe>/) || [])[1] || '', nDPS: numero, serie: cfg.serie,
     ambiente: Number(amb), valor, emitidaEm: new Date().toISOString(), descricao,
   };
-  const novo = { ...os, nfse, notaFiscal: 'com' };
-  await admin.from('orcamentos').update({ dados: novo, atualizado_em: new Date().toISOString() }).eq('id', String(corpo.osId));
-  return { nfse, alertas: j.alertas || null };
+  const agora = new Date().toISOString();
+  const nota = { ...nfse, situacao: 'emitida', clienteId, clienteNome: cli.nome || '', clienteDoc: doc, osId: osId || null, osNumero: os?.numero || null };
+  const gravou = await admin.from('notas').upsert({ id: nfse.chave, dados: nota, atualizado_em: agora });
+  if (gravou.error) console.error('nota não gravada na tabela notas', gravou.error);
+  if (os) await admin.from('orcamentos').update({ dados: { ...os, nfse, notaFiscal: 'com' }, atualizado_em: agora }).eq('id', osId);
+  return { nfse, nota: { id: nfse.chave, ...nota }, alertas: j.alertas || null };
 }
 
 Deno.serve(async (req) => {
@@ -287,7 +298,7 @@ Deno.serve(async (req) => {
     }
 
     if (corpo.acao === 'nfse-emitir') {
-      if (!quem.admin && !quem.permissoes.includes('orcamentos') && !quem.permissoes.includes('financeiro'))
+      if (!quem.admin && !quem.permissoes.includes('notas'))
         return resposta({ erro: 'Você não tem permissão para emitir nota fiscal.' }, 403);
       try { return resposta(await emitirNfse(quem, corpo)); } catch (e) { return resposta({ erro: String(e?.message || e) }, 400); }
     }

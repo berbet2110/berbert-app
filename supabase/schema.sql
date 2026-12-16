@@ -296,3 +296,13 @@ grant execute on function public.sistema_sem_usuarios() to anon, authenticated;
 -- ============================================================
 -- FIM DO ARQUIVO. Se esta linha aparece no editor, o texto foi copiado inteiro.
 -- ============================================================
+
+-- Aba "Notas fiscais": NFS-e emitidas (gravadas pelo servidor na emissão; a tela só lê).
+create table if not exists public.notas (
+  id text primary key, dados jsonb not null default '{}',
+  criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now()
+);
+alter table public.notas enable row level security;
+drop policy if exists notas_acesso on public.notas;
+create policy notas_acesso on public.notas for all
+  using (public.tem_acesso('notas')) with check (public.tem_acesso('notas'));

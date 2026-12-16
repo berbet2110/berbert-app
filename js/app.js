@@ -81,6 +81,7 @@ function ligarCampoCliente(raiz) {
     texto.value = c.nome;
     lista.hidden = true;
     caixa.classList.remove('invalido');
+    caixa.dispatchEvent(new CustomEvent('cliente-escolhido', { bubbles: true, detail: c }));
   };
   texto.addEventListener('input', () => { oculto.value = ''; buscar(); });
   texto.addEventListener('focus', () => { if (!oculto.value) buscar(); });
@@ -175,6 +176,7 @@ const ICONES = {
   senha: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   seta: '<path d="m18 15-6-6-6 6"/>',
+  notas: '<path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M14 2v6h6"/><path d="M12 17v-6M9.5 12.5c0-.8.9-1.5 2.5-1.5s2.5.6 2.5 1.5-1 1.2-2.5 1.5-2.5.7-2.5 1.5.9 1.5 2.5 1.5 2.5-.7 2.5-1.5"/>',
   relatorios: '<path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/>',
 };
 const icone = (nome) => `<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome]}</svg>`;
@@ -292,6 +294,7 @@ const ROTAS = [
   // Página de um laudo: 'laudo/<id>', 'laudo/novo' (dedetização) ou 'laudo/novo-caixa' (caixa d'água).
   { rota: 'laudo', titulo: 'Laudo', modulo: 'laudos', fn: paginaLaudo, foraDoMenu: true, menu: 'laudos' },
   { rota: 'financeiro', titulo: 'Financeiro', modulo: 'financeiro', fn: financeiro },
+  { rota: 'notas', titulo: 'Notas fiscais', modulo: 'notas', fn: notasFiscais },
   { rota: 'relatorios', titulo: 'Relatórios', modulo: 'relatorios', fn: relatorios },
   { rota: 'ligacoes', titulo: 'Ligações', modulo: 'ligacoes', fn: ligacoes },
   // Página de uma ordem/orçamento: 'orcamento/<id>' (ou 'orcamento/novo').
@@ -558,7 +561,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-16.1';
+const VERSAO_APP = '2026-12-16.2';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2310,7 +2313,6 @@ function paginaOrcamento(el, id) {
         ${ISCAS.ativos((DB.obter('clientes', o.clienteId) || {}).iscas).length ? '<button class="btn sec peq" id="iscas-orc">Porta-iscas</button>' : ''}
         <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
-        <button class="btn sec peq" id="nfse-orc">${o.nfse && o.nfse.chave ? `NFS-e nº ${esc(o.nfse.numero || '')}${o.nfse.ambiente === 2 ? ' (teste)' : ''}` : 'Emitir NFS-e'}</button>
         <button class="btn sec peq" id="rec-orc">Recomendações</button>
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
@@ -2411,7 +2413,6 @@ function paginaOrcamento(el, id) {
   });
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
-  $('#nfse-orc', el).addEventListener('click', () => janelaNfse(o.id, () => paginaOrcamento(el, o.id)));
   $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
   $('#rec-orc', el).addEventListener('click', () => imprimirRecomendacoes(DB.obter('orcamentos', o.id) || o));
   const btIscas = $('#iscas-orc', el);
@@ -3399,7 +3400,7 @@ async function painelNfse(caixa) {
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
       <p class="ajuda">As notas são emitidas direto no sistema nacional da NFS-e (o mesmo do portal), com o certificado A1.
         Série <b>${esc(c.serie)}</b> (a série 70000 é a do portal, então os números não se misturam) · serviço <b>07.13.01</b> · NBS <b>1.1803.21.00</b> · Simples Nacional (ME).</p>
-      <div class="info-cert" style="margin-bottom:12px">Situação: ${prod ? '<span class="tag verde">PRODUÇÃO — notas valem de verdade</span>' : '<span class="tag amarelo">TESTES — notas sem valor fiscal</span>'}</div>
+      <p style="margin:0 0 12px">Situação: ${prod ? '<span class="tag verde">PRODUÇÃO — notas valem de verdade</span>' : '<span class="tag amarelo">TESTES — notas sem valor fiscal</span>'}</p>
       <form class="form" id="form-nfse">
         <label>Ambiente<select name="ambiente" ${adm ? '' : 'disabled'}>${opcoes([['2', 'Testes (sem valor fiscal)'], ['1', 'Produção (nota fiscal de verdade)']], String(c.ambiente))}</select></label>
         <label>Alíquota do Simples Nacional do mês (%)<input name="aliqSN" inputmode="decimal" value="${esc(String(c.aliqSN).replace('.', ','))}" ${adm ? '' : 'disabled'}></label>
@@ -3441,82 +3442,169 @@ async function baixarDanfse(n) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-// Janela da NFS-e da ordem de serviço: emitir (com conferência) ou ver a nota já emitida.
-async function janelaNfse(osId, aoTerminar) {
-  const o = DB.obter('orcamentos', osId);
-  if (!o) return;
-  const cli = DB.obter('clientes', o.clienteId) || {};
-  const doc = digitos(cli.documento);
-  const fmtDoc = doc.length === 14 ? doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
-    : doc.length === 11 ? doc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : '';
-  const verNota = (n, alertas) => {
-    abrirModal(`NFS-e nº ${n.numero || ''}${n.ambiente === 2 ? ' (TESTE)' : ''}`, `
-      ${n.ambiente === 2 ? '<p class="aviso-teste"><b>Nota de TESTE</b> — emitida no ambiente de testes, sem valor fiscal.</p>' : ''}
-      <div class="det">
-        ${linhaNf('Cliente', esc(cli.nome || '—') + (fmtDoc ? ` — ${fmtDoc}` : ''))}
-        ${linhaNf('Valor', moeda(n.valor))}
-        ${linhaNf('Emitida em', esc(new Date(n.emitidaEm).toLocaleString('pt-BR')))}
-        ${linhaNf('Nº da DPS', esc(`${n.nDPS} (série ${n.serie})`))}
-        ${linhaNf('Descrição', esc(n.descricao || ''))}
-        ${linhaNf('Chave de acesso', `<code class="chave-nfse">${esc(n.chave)}</code>`)}
-      </div>
-      ${alertas ? `<p class="ajuda">Avisos da Receita: ${esc(JSON.stringify(alertas))}</p>` : ''}
-      <div class="form-acoes">
-        <button class="btn sec" id="nf-copiar">Copiar chave</button>
-        <button class="btn" id="nf-pdf">Baixar PDF (DANFSe)</button>
-      </div>
-      <p class="ajuda">Se o PDF não vier, consulte a nota pela chave no portal nacional: nfse.gov.br → Consulta pública.</p>`, (m) => {
-      $('#nf-copiar', m).addEventListener('click', () => navigator.clipboard.writeText(n.chave).then(() => avisar('Chave copiada.')));
-      $('#nf-pdf', m).addEventListener('click', (e) => {
-        const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = 'Buscando na Receita...';
-        baixarDanfse(n).catch((err) => avisar(err.message, 'erro', 8000)).finally(() => { b.disabled = false; b.textContent = t; });
-      });
-    });
-  };
-  if (o.nfse && o.nfse.chave) return verNota(o.nfse);
+// ---------- Aba Notas fiscais ----------
+let abaNotas = 'emitidas';
+const estadoNotas = { busca: '', amb: 'todas' };
+const fmtDocNf = (d) => { d = digitos(d); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+  : d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : ''; };
 
-  abrirModal('Emitir NFS-e', '<div class="vazio">Carregando...</div>');
+async function notasFiscais(el) {
+  const adm = DB.perfil().admin;
+  el.innerHTML = `
+    <div class="cabecalho"><h2>Notas fiscais</h2>
+      <div class="acoes"><button class="btn" id="nova-nota">+ Nova nota fiscal</button></div></div>
+    <div class="abas" role="tablist">
+      <button class="aba ${abaNotas === 'emitidas' ? 'ativa' : ''}" data-aba-nf="emitidas">Notas emitidas <span class="cont">${DB.listar('notas').length}</span></button>
+      <button class="aba ${abaNotas === 'config' ? 'ativa' : ''}" data-aba-nf="config">Configurações da nota</button>
+    </div>
+    <div id="nf-corpo"></div>`;
+  el.querySelectorAll('[data-aba-nf]').forEach((b) => b.addEventListener('click', () => { abaNotas = b.dataset.abaNf; notasFiscais(el); }));
+  $('#nova-nota', el).addEventListener('click', () => novaNotaFiscal(() => notasFiscais(el)));
+  const corpo = $('#nf-corpo', el);
+  if (abaNotas === 'config') {
+    corpo.innerHTML = `<div class="cartao" id="cartao-nfse"><h3>Emissão (NFS-e Nacional)</h3><div class="vazio">Carregando...</div></div>
+      <div class="cartao" id="cartao-certificado"><h3>Certificado digital A1</h3><div class="vazio">Carregando...</div></div>
+      ${adm ? '' : '<p class="ajuda">Só o administrador altera estes dados.</p>'}`;
+    painelNfse($('#cartao-nfse', corpo));
+    painelCertificado($('#cartao-certificado', corpo));
+    return;
+  }
+  const desenharLista = () => {
+    const q = normalizar(estadoNotas.busca), qd = digitos(estadoNotas.busca);
+    const lista = DB.listar('notas')
+      .filter((n) => estadoNotas.amb === 'todas' || String(n.ambiente) === estadoNotas.amb)
+      .filter((n) => !q || normalizar([n.numero, n.clienteNome, n.descricao, n.osNumero].join(' ')).includes(q) || (qd.length >= 3 && digitos(n.clienteDoc).includes(qd)))
+      .sort((a, b) => String(b.emitidaEm).localeCompare(String(a.emitidaEm)));
+    const total = lista.filter((n) => n.situacao !== 'cancelada').reduce((t, n) => t + num(n.valor), 0);
+    $('#nf-lista', corpo).innerHTML = lista.length ? `
+      <div class="tabela-wrap"><table>
+        <thead><tr><th>Nº</th><th>Emissão</th><th>Cliente</th><th>OS</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead>
+        <tbody>${lista.map((n) => `<tr class="clicavel" data-nota="${esc(n.id)}">
+          <td><b>${esc(n.numero || '—')}</b></td>
+          <td>${esc(new Date(n.emitidaEm).toLocaleDateString('pt-BR'))}</td>
+          <td>${esc(n.clienteNome || '—')}<br><small class="suave">${esc(fmtDocNf(n.clienteDoc))}</small></td>
+          <td>${n.osNumero ? esc('nº ' + n.osNumero) : '<span class="suave">avulsa</span>'}</td>
+          <td class="num">${moeda(n.valor)}</td>
+          <td>${n.ambiente === 2 ? '<span class="tag amarelo">teste</span>' : n.situacao === 'cancelada' ? '<span class="tag vermelho">cancelada</span>' : '<span class="tag verde">emitida</span>'}</td>
+          <td><button class="btn sec peq" data-nota="${esc(n.id)}">Ver</button></td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="ajuda">${lista.length} nota(s) · total ${moeda(total)}</p>`
+      : `<div class="vazio">${DB.listar('notas').length ? 'Nenhuma nota com esse filtro.' : 'Nenhuma nota emitida ainda. Clique em <b>+ Nova nota fiscal</b>.'}</div>`;
+  };
+  corpo.innerHTML = `<div class="cartao">
+      <div class="filtros">
+        <label class="filtro-busca">Buscar<input type="search" class="busca" id="nf-busca" placeholder="Nº, cliente, CPF/CNPJ ou descrição..." value="${esc(estadoNotas.busca)}"></label>
+        <label>Ambiente<select id="nf-amb">${opcoes([['todas', 'Todas'], ['1', 'Produção'], ['2', 'Testes']], estadoNotas.amb)}</select></label>
+      </div>
+      <div id="nf-lista"></div></div>`;
+  $('#nf-busca', corpo).addEventListener('input', (e) => { estadoNotas.busca = e.target.value; desenharLista(); });
+  $('#nf-amb', corpo).addEventListener('change', (e) => { estadoNotas.amb = e.target.value; desenharLista(); });
+  corpo.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-nota]');
+    if (t) verNotaFiscal(DB.obter('notas', t.dataset.nota));
+  });
+  desenharLista();
+}
+
+// Detalhes de uma nota emitida, com chave e PDF.
+function verNotaFiscal(n, alertas) {
+  if (!n) return;
+  abrirModal(`NFS-e nº ${n.numero || ''}${n.ambiente === 2 ? ' (TESTE)' : ''}`, `
+    ${n.ambiente === 2 ? '<p class="aviso-teste"><b>Nota de TESTE</b> — emitida no ambiente de testes, sem valor fiscal.</p>' : ''}
+    <div class="det">
+      ${linhaNf('Cliente', esc(n.clienteNome || '—') + (n.clienteDoc ? ` — ${fmtDocNf(n.clienteDoc)}` : ''))}
+      ${linhaNf('Valor', moeda(n.valor))}
+      ${linhaNf('Emitida em', esc(new Date(n.emitidaEm).toLocaleString('pt-BR')))}
+      ${n.osNumero ? linhaNf('Ordem de serviço', esc('nº ' + n.osNumero)) : ''}
+      ${linhaNf('Nº da DPS', esc(`${n.nDPS} (série ${n.serie})`))}
+      ${linhaNf('Descrição', esc(n.descricao || ''))}
+      ${linhaNf('Chave de acesso', `<code class="chave-nfse">${esc(n.chave)}</code>`)}
+    </div>
+    ${alertas ? `<p class="ajuda">Avisos da Receita: ${esc(JSON.stringify(alertas))}</p>` : ''}
+    <div class="form-acoes">
+      <button class="btn sec" id="nf-copiar">Copiar chave</button>
+      <button class="btn" id="nf-pdf">Baixar PDF (DANFSe)</button>
+    </div>
+    <p class="ajuda">Se o PDF não vier, consulte a nota pela chave no portal nacional: nfse.gov.br → Consulta pública.</p>`, (m) => {
+    $('#nf-copiar', m).addEventListener('click', () => navigator.clipboard.writeText(n.chave).then(() => avisar('Chave copiada.')));
+    $('#nf-pdf', m).addEventListener('click', (e) => {
+      const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = 'Buscando na Receita...';
+      baixarDanfse(n).catch((err) => avisar(err.message, 'erro', 8000)).finally(() => { b.disabled = false; b.textContent = t; });
+    });
+  });
+}
+
+// Nova nota: escolhe o cliente e, se quiser, a ordem de serviço (preenche valor e descrição pelos itens).
+async function novaNotaFiscal(aoTerminar) {
+  abrirModal('Nova nota fiscal', '<div class="vazio">Carregando...</div>');
   let cfg;
   try { cfg = (await DB.fiscal('nfse-config')).config; } catch (err) { $('#modal-corpo').innerHTML = `<p class="erro">${esc(err.message)}</p>`; return; }
   const prod = Number(cfg.ambiente) === 1;
-  const itens = (o.itens || []).map((i) => String(i.descricao || '').trim()).filter(Boolean);
-  const descPadrao = itens.length ? 'REFERENTE A ' + itens.join(', ').toUpperCase() : '';
-  const avisos = [];
-  if (!doc) avisos.push('O cliente não tem CPF/CNPJ no cadastro: a nota sai <b>sem tomador identificado</b>.');
-  else if (doc.length !== 11 && doc.length !== 14) avisos.push('O CPF/CNPJ do cliente está incompleto — corrija no cadastro antes de emitir.');
-  if (doc && !digitos(cli.cep) && !cli.cidade) avisos.push('Cliente sem CEP/cidade: a nota sai sem o endereço do tomador.');
-  $('#modal-titulo').textContent = prod ? 'Emitir NFS-e' : 'Emitir NFS-e — TESTE';
+  const rotuloBotao = prod ? 'Emitir nota fiscal' : 'Emitir nota de teste';
+  $('#modal-titulo').textContent = prod ? 'Nova nota fiscal' : 'Nova nota fiscal — TESTE';
   $('#modal-corpo').innerHTML = `
-    ${prod ? '' : '<p class="aviso-teste"><b>Ambiente de TESTES</b> — a nota não tem valor fiscal. Para emitir de verdade, troque para Produção em Configurações.</p>'}
+    ${prod ? '' : '<p class="aviso-teste"><b>Ambiente de TESTES</b> — a nota não tem valor fiscal. Para emitir de verdade, troque para Produção em Notas fiscais → Configurações da nota.</p>'}
     <form class="form" id="form-emitir-nf">
-      <div class="full det">
-        ${linhaNf('Tomador', esc(cli.nome || '—') + (fmtDoc ? ` — ${fmtDoc}` : ''))}
-        ${linhaNf('Endereço', esc([montarEndereco(cli) || cli.endereco, cli.bairro, cli.cidade, cli.cep && 'CEP ' + cli.cep].filter(Boolean).join(', ') || '—'))}
-        ${linhaNf('Serviço', '07.13.01 — ' + esc(cfg.descricao))}
-        ${linhaNf('Simples Nacional', esc(String(cfg.aliqSN).replace('.', ',')) + '% (alíquota do mês)')}
-      </div>
-      ${avisos.map((a) => `<p class="full aviso-teste">${a}</p>`).join('')}
-      <label>Valor da nota (R$)<input name="valor" inputmode="decimal" required value="${esc(totalOrcamento(o).toFixed(2).replace('.', ','))}"></label>
-      <label class="full">Descrição do serviço (aparece na nota)<textarea name="descricao" required>${esc(descPadrao)}</textarea></label>
-      <div class="form-acoes"><button class="btn">${prod ? 'Emitir nota fiscal' : 'Emitir nota de teste'}</button></div>
+      ${campoCliente('')}
+      <label class="full">Ordem de serviço (opcional)<select name="osId" disabled><option value="">— escolha o cliente primeiro —</option></select></label>
+      <div class="full det" id="nf-tomador"></div>
+      <div class="full" id="nf-avisos"></div>
+      <label>Valor da nota (R$)<input name="valor" inputmode="decimal" required></label>
+      <label class="full">Descrição do serviço (aparece na nota)<textarea name="descricao" required placeholder="Ex.: REFERENTE A DEDETIZAÇÃO"></textarea></label>
+      <p class="ajuda full" style="margin:0">Serviço 07.13.01 — ${esc(cfg.descricao)} · Simples Nacional ${esc(String(cfg.aliqSN).replace('.', ','))}%.</p>
+      <div class="form-acoes"><button class="btn">${rotuloBotao}</button></div>
     </form>`;
   const form = $('#form-emitir-nf');
+  ligarCampoCliente(form);
+  const selOs = form.osId;
+  const preencherCliente = (cli) => {
+    const doc = digitos(cli.documento);
+    $('#nf-tomador').innerHTML = linhaNf('Tomador', esc(cli.nome || '—') + (fmtDocNf(doc) ? ` — ${fmtDocNf(doc)}` : ''))
+      + linhaNf('Endereço', esc([montarEndereco(cli) || cli.endereco, cli.bairro, cli.cidade, cli.cep && 'CEP ' + cli.cep].filter(Boolean).join(', ') || '—'));
+    const avisos = [];
+    if (!doc) avisos.push('O cliente não tem CPF/CNPJ no cadastro: a nota sai <b>sem tomador identificado</b>.');
+    else if (doc.length !== 11 && doc.length !== 14) avisos.push('O CPF/CNPJ do cliente está incompleto — corrija no cadastro antes de emitir.');
+    if (doc && !digitos(cli.cep) && !cli.cidade) avisos.push('Cliente sem CEP/cidade: a nota sai sem o endereço do tomador.');
+    $('#nf-avisos').innerHTML = avisos.map((a) => `<p class="aviso-teste">${a}</p>`).join('');
+    const amb = Number(cfg.ambiente);
+    const ordens = DB.listar('orcamentos')
+      .filter((o) => o.clienteId === cli.id && statusOrc(o) !== 'cancelado' && !(o.nfse && o.nfse.chave && o.nfse.ambiente === amb))
+      .sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+    selOs.innerHTML = `<option value="">— nota avulsa (sem ordem de serviço) —</option>`
+      + ordens.map((o) => `<option value="${o.id}">Nº ${esc(o.numero)} — ${esc(dataBR(o.data))} — ${moeda(totalOrcamento(o))}</option>`).join('');
+    selOs.disabled = false;
+    if (ordens.length === 1) { selOs.value = ordens[0].id; selOs.dispatchEvent(new Event('change')); }
+  };
+  form.addEventListener('cliente-escolhido', (e) => preencherCliente(e.detail));
+  selOs.addEventListener('change', () => {
+    const o = DB.obter('orcamentos', selOs.value);
+    if (!o) return;
+    form.valor.value = totalOrcamento(o).toFixed(2).replace('.', ',');
+    const itens = (o.itens || []).map((i) => String(i.descricao || '').trim()).filter(Boolean);
+    if (itens.length) form.descricao.value = 'REFERENTE A ' + itens.join(', ').toUpperCase();
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    const clienteId = form.clienteId.value;
+    if (!clienteId) return avisar('Escolha o cliente.', 'erro');
+    const cli = DB.obter('clientes', clienteId) || {};
     const valor = num(form.valor.value);
     if (!(valor > 0)) return avisar('Informe o valor da nota.', 'erro');
     if (prod && !confirmar(`Emitir a nota fiscal de ${moeda(valor)} para ${cli.nome || 'o cliente'}? Depois de emitida, só dá para cancelar pelo portal.`)) return;
-    const b = $('button', form); b.disabled = true; b.textContent = 'Enviando para a Receita...';
-    DB.fiscal('nfse-emitir', { osId, valor, descricao: form.descricao.value })
+    const b = $('.form-acoes button', form); b.disabled = true; b.textContent = 'Enviando para a Receita...';
+    DB.fiscal('nfse-emitir', { clienteId, osId: selOs.value || '', valor, descricao: form.descricao.value })
       .then((r) => {
-        DB.salvarItem('orcamentos', { id: osId, nfse: r.nfse, notaFiscal: 'com' });
+        if (r.nota) DB.salvarItem('notas', r.nota);
+        if (selOs.value) DB.salvarItem('orcamentos', { id: selOs.value, nfse: r.nfse, notaFiscal: 'com' });
         avisar(`NFS-e nº ${r.nfse.numero} emitida!`);
         if (aoTerminar) aoTerminar();
-        verNota(r.nfse, r.alertas);
+        verNotaFiscal(r.nota || r.nfse, r.alertas);
       })
-      .catch((err) => { avisar('Nota não emitida.', 'erro'); b.disabled = false; b.textContent = prod ? 'Emitir nota fiscal' : 'Emitir nota de teste';
+      .catch((err) => {
+        avisar('Nota não emitida.', 'erro'); b.disabled = false; b.textContent = rotuloBotao;
         let p = $('#nf-erro'); if (!p) { p = document.createElement('p'); p.id = 'nf-erro'; p.className = 'erro full'; form.prepend(p); }
-        p.textContent = err.message; });
+        p.textContent = err.message;
+      });
   });
 }
 
@@ -3549,8 +3637,6 @@ function configuracoes(el) {
     <div class="cabecalho"><h2>Configurações</h2></div>
     ${DB.perfil().admin ? '<div class="cartao" id="cartao-backups"><h3>Backups automáticos</h3><div class="vazio">Carregando...</div></div>' : ''}
     ${DB.perfil().admin ? '<div class="cartao" id="cartao-google"><h3>Agenda do Google</h3><div class="vazio">Carregando...</div></div>' : ''}
-    <div class="cartao" id="cartao-certificado"><h3>Nota fiscal — certificado digital A1</h3><div class="vazio">Carregando...</div></div>
-    <div class="cartao" id="cartao-nfse"><h3>Nota fiscal — emissão (NFS-e Nacional)</h3><div class="vazio">Carregando...</div></div>
     <div class="cartao"><h3>Dados da empresa (aparecem nas ordens de serviço e laudos)</h3>
       <form class="form" id="form-cfg">
         ${campo('Nome da empresa', 'empresa', c.empresa || 'Dedetizadora Berbert', 'text', 'full')}
@@ -3594,8 +3680,6 @@ function configuracoes(el) {
         <button class="btn" id="exportar">Baixar backup</button>
         <label class="btn sec">Restaurar / importar backup<input type="file" id="importar" accept="application/json,.json" hidden></label>
       </div></div>`;
-  painelCertificado($('#cartao-certificado', el));
-  painelNfse($('#cartao-nfse', el));
   if (DB.perfil().admin) painelBackups($('#cartao-backups', el));
   if (DB.perfil().admin) painelGoogle($('#cartao-google', el));
   $('#form-cfg', el).addEventListener('submit', (e) => {

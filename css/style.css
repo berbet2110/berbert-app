@@ -697,3 +697,6 @@ td.num, th.num { text-align: right; }
 .chave-nfse { word-break: break-all; font-size: .82rem; }
 @media (max-width: 600px) { .nf-linha { grid-template-columns: 1fr; gap: 2px; } }
 [data-tema="escuro"] .aviso-teste { background: #3a2f10; border-color: #7a6220; color: #f3dc9a; }
+tr[data-nota] { cursor: pointer; }
+tr[data-nota]:hover td { background: rgba(143, 188, 36, .07); }
+td small.suave, span.suave { color: var(--suave); }

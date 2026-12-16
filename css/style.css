@@ -689,3 +689,11 @@ td.num, th.num { text-align: right; }
 .det-obs { white-space: pre-line; }
 .det-acoes { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--borda); padding-top: 12px; }
 .det-acoes:empty { display: none; }
+
+/* NFS-e */
+.aviso-teste { background: #fff4d6; border: 1px solid #f0c75e; color: #6b4b00; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: .92rem; }
+.nf-linha { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--borda, #e5e7eb); font-size: .93rem; }
+.nf-linha > span { color: var(--texto-suave, #667); font-weight: 600; }
+.chave-nfse { word-break: break-all; font-size: .82rem; }
+@media (max-width: 600px) { .nf-linha { grid-template-columns: 1fr; gap: 2px; } }
+[data-tema="escuro"] .aviso-teste { background: #3a2f10; border-color: #7a6220; color: #f3dc9a; }

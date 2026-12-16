@@ -1,10 +1,17 @@
-// Nota fiscal (servidor). Por enquanto: cofre do certificado digital A1.
+// Nota fiscal (servidor): cofre do certificado digital A1 e emissão da NFS-e Nacional.
 //   { acao: 'certificado-info' }                          -> resumo do certificado guardado (qualquer usuário ativo)
 //   { acao: 'certificado-enviar', pfx: base64, senha }    -> valida e guarda o certificado (só administrador)
+//   { acao: 'nfse-config' }                               -> parâmetros da NFS-e (qualquer usuário ativo)
+//   { acao: 'nfse-salvar-config', config }                -> altera os parâmetros (só administrador)
+//   { acao: 'nfse-emitir', osId, valor, descricao }       -> monta, assina e envia a DPS; grava a nota na OS
+//   { acao: 'nfse-pdf', chave, ambiente }                 -> DANFSe (PDF) da nota
+// A ida e volta com a Receita passa pelo repassador do Vercel (api/sefin.js), porque o servidor da
+// Receita pede o certificado no meio da conexão e o Deno não aceita isso.
 // O .pfx fica na pasta privada "certificados" e a senha criptografada (AES-GCM com o segredo FISCAL_CHAVE)
 // na tabela fiscal_segredos; nenhum dos dois volta para o navegador.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import forge from 'npm:node-forge@1.3.1';
+import { montarDPS, assinarDPS, agoraBrasilia } from './dps.ts';
 
 const URL_SB = Deno.env.get('SUPABASE_URL')!;
 const SERVICO = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -24,8 +31,8 @@ async function usuarioDe(req: Request) {
   if (!token) return null;
   const { data } = await admin.auth.getUser(token);
   if (!data?.user) return null;
-  const { data: perfil } = await admin.from('perfis').select('admin, ativo').eq('id', data.user.id).single();
-  return perfil && perfil.ativo ? { id: data.user.id, admin: perfil.admin } : null;
+  const { data: perfil } = await admin.from('perfis').select('admin, ativo, permissoes').eq('id', data.user.id).single();
+  return perfil && perfil.ativo ? { id: data.user.id, admin: perfil.admin, permissoes: perfil.permissoes || [], token } : null;
 }
 
 async function chaveAes() {
@@ -36,6 +43,11 @@ async function cifrar(texto: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const dados = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await chaveAes(), new TextEncoder().encode(texto)));
   return btoa(String.fromCharCode(...iv)) + '.' + btoa(String.fromCharCode(...dados));
+}
+
+async function decifrar(t: string) {
+  const [iv, d] = t.split('.').map((x) => Uint8Array.from(atob(x), (c) => c.charCodeAt(0)));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await chaveAes(), d));
 }
 
 // Lê o .pfx: chave privada, certificado do titular, nome, CNPJ (e-CNPJ ICP-Brasil) e validade.
@@ -62,6 +74,161 @@ function lerPfx(bytes: Uint8Array, senha: string) {
     validoDe: titular.validity.notBefore.toISOString(), validoAte: titular.validity.notAfter.toISOString(),
     emissor: String(titular.issuer.getField('CN')?.value || ''),
   };
+}
+
+// ---------- NFS-e Nacional ----------
+const PADRAO_NFSE = {
+  ambiente: 2,            // 2 = testes (produção restrita, sem valor fiscal); 1 = produção (nota de verdade)
+  serie: 1,               // faixa de série de sistema próprio (a 70000 é do emissor do portal)
+  proximo: { '1': 1, '2': 1 },
+  aliqSN: 3.73,           // alíquota do Simples Nacional do mês (Anexo IX) — muda todo mês
+  cTribNac: '071301',
+  cNBS: '118032100',
+  descricao: 'Dedetização, desinfecção, desinsetização, imunização, higienização, desratização, pulverização e congêneres.',
+  infoCompl: 'Inf. Cont.: Dedetizadora Berbert Ltda - Me Banco 756 / Ag 4340 / C/C 24.828 - 2 PIX 04.608.480/0001-29',
+  im: '9973',
+  informarIM: false,      // o cadastro nacional (CNC) do município não tem a IM; se pedir, a emissão tenta de novo
+  cMun: '4104303',        // Campo Mourão
+  cnpj: '04608480000129',
+  fone: '4435235927',
+  email: '',
+};
+const SEFIN = { '1': 'https://sefin.nfse.gov.br/SefinNacional', '2': 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional' };
+const ADN = { '1': 'https://adn.nfse.gov.br', '2': 'https://adn.producaorestrita.nfse.gov.br' };
+
+async function lerConfigNfse() {
+  const { data } = await admin.from('config').select('valor').eq('chave', 'nfse').maybeSingle();
+  const v = data?.valor || {};
+  return { ...PADRAO_NFSE, ...v, proximo: { ...PADRAO_NFSE.proximo, ...(v.proximo || {}) } };
+}
+async function gravarConfigNfse(cfg: Record<string, unknown>) {
+  const r = await admin.from('config').upsert({ chave: 'nfse', valor: cfg });
+  if (r.error) throw r.error;
+}
+
+// Chave privada e certificado do titular (PEM) a partir do .pfx guardado.
+async function certificadoPem() {
+  const { data: arq, error } = await admin.storage.from('certificados').download('a1.pfx');
+  if (error || !arq) throw new Error('Certificado digital não encontrado. Envie o A1 em Configurações.');
+  const { data: s } = await admin.from('fiscal_segredos').select('valor').eq('chave', 'senha_a1').single();
+  const senha = await decifrar(s!.valor);
+  const bytes = new Uint8Array(await arq.arrayBuffer());
+  const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(forge.util.binary.raw.encode(bytes)), senha);
+  const bags = (tipo: string) => p12.getBags({ bagType: tipo })[tipo] || [];
+  const chave = bags(forge.pki.oids.pkcs8ShroudedKeyBag)[0] || bags(forge.pki.oids.keyBag)[0];
+  const certs = bags(forge.pki.oids.certBag).map((b: { cert: forge.pki.Certificate }) => b.cert);
+  const pub = forge.pki.publicKeyToPem(forge.pki.setRsaPublicKey(chave.key.n, chave.key.e));
+  const titular = certs.find((c: forge.pki.Certificate) => forge.pki.publicKeyToPem(c.publicKey) === pub) || certs[0];
+  if (new Date(titular.validity.notAfter) < new Date()) throw new Error('O certificado digital venceu. Envie o novo em Configurações.');
+  return { key: forge.pki.privateKeyToPem(chave.key), cert: forge.pki.certificateToPem(titular) };
+}
+
+// Ida e volta com a Receita pelo repassador do Vercel.
+async function receita(token: string, url: string, metodo = 'GET', corpo?: string) {
+  const pem = await certificadoPem();
+  const r = await fetch('https://sistema-berbert.vercel.app/api/sefin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, apikey: Deno.env.get('SUPABASE_ANON_KEY')! },
+    body: JSON.stringify({ url, metodo, corpo, ...pem }),
+  });
+  const j = await r.json().catch(() => ({ erro: 'Resposta inválida do repassador (' + r.status + ').' }));
+  if (j.erro) throw new Error(j.erro);
+  return j as { status: number; tipo: string; texto?: string; base64?: string };
+}
+
+const digitos = (s: unknown) => String(s ?? '').replace(/\D/g, '');
+const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+// Código IBGE do município do cliente: pelo CEP (ViaCEP) ou pelo nome "Cidade/UF" (IBGE).
+async function codigoIbge(cep: string, cidade: string) {
+  const c = digitos(cep);
+  if (c.length === 8) {
+    try {
+      const r = await fetch(`https://viacep.com.br/ws/${c}/json/`);
+      const j = await r.json();
+      if (j?.ibge) return { cMun: String(j.ibge), cep: c, rua: j.logradouro, bairro: j.bairro };
+    } catch { /* tenta pelo nome */ }
+  }
+  const [nome, uf] = String(cidade || '').split(/\s*[\/-]\s*/);
+  if (nome) {
+    try {
+      const url = uf ? `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf.trim()}/municipios`
+        : 'https://servicodados.ibge.gov.br/api/v1/localidades/estados/PR/municipios';
+      const lista = await (await fetch(url)).json();
+      const m = lista.find((x: { nome: string }) => semAcento(x.nome) === semAcento(nome));
+      if (m) return { cMun: String(m.id), cep: c };
+    } catch { /* sem município */ }
+  }
+  return null;
+}
+
+const ERROS_AJUDA: Record<string, string> = {
+  E0120: 'A Receita pediu para não informar a inscrição municipal.',
+};
+
+async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown>) {
+  const cfg = await lerConfigNfse();
+  const amb = String(cfg.ambiente) === '1' ? '1' : '2';
+  const { data: linha } = await admin.from('orcamentos').select('dados').eq('id', String(corpo.osId || '')).maybeSingle();
+  if (!linha) throw new Error('Ordem de serviço não encontrada.');
+  const os = linha.dados || {};
+  if (os.nfse?.chave && String(os.nfse.ambiente) === amb) throw new Error(`Esta ordem já tem a NFS-e nº ${os.nfse.numero || ''}.`);
+  const { data: cl } = await admin.from('clientes').select('dados').eq('id', os.clienteId).maybeSingle();
+  const cli = cl?.dados || {};
+  const doc = digitos(cli.documento);
+  if (doc && doc.length !== 11 && doc.length !== 14) throw new Error('O CPF/CNPJ do cliente está incompleto. Corrija no cadastro do cliente.');
+  const valor = Math.round(Number(corpo.valor) * 100) / 100;
+  if (!(valor > 0)) throw new Error('O valor da nota precisa ser maior que zero.');
+  const loc = await codigoIbge(cli.cep, cli.cidade);
+  const toma = doc ? {
+    doc, nome: cli.nome, fone: cli.telefone, email: cli.email,
+    ...(loc ? { cMun: loc.cMun, cep: loc.cep || '', rua: cli.logradouro || cli.endereco || loc.rua, numero: cli.numero, compl: cli.complemento, bairro: cli.bairro || loc.bairro } : {}),
+  } : null;
+  if (toma && !toma.cep) { delete (toma as Record<string, unknown>).cMun; }
+  const descricao = String(corpo.descricao || '').trim() || cfg.descricao;
+
+  const numero = Number(cfg.proximo[amb]) || 1;
+  const tentar = async (comIM: boolean) => {
+    const dhEmi = agoraBrasilia();
+    const dps = montarDPS({
+      amb: Number(amb), dhEmi, serie: cfg.serie, numero, competencia: dhEmi.slice(0, 10),
+      prest: { cnpj: cfg.cnpj, im: comIM ? cfg.im : '', fone: cfg.fone, email: cfg.email, cMun: cfg.cMun },
+      toma,
+      serv: { cLocPrest: loc?.cMun || cfg.cMun, cTribNac: cfg.cTribNac, descricao, cNBS: cfg.cNBS, infoCompl: cfg.infoCompl },
+      valor, aliqSN: cfg.aliqSN,
+    });
+    const { key, cert } = await certificadoPem();
+    const xml = assinarDPS(dps, key, cert, forge, 'sha1');
+    const gz = new Uint8Array(await new Response(new Blob([xml]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    let bin = ''; gz.forEach((b) => (bin += String.fromCharCode(b)));
+    const r = await receita(quem.token, SEFIN[amb] + '/nfse', 'POST', JSON.stringify({ dpsXmlGZipB64: btoa(bin) }));
+    let j: Record<string, any> = {};
+    try { j = JSON.parse(r.texto || '{}'); } catch { /* */ }
+    return { r, j };
+  };
+  let { r, j } = await tentar(!!cfg.informarIM);
+  const codigos = (j.erros || []).map((e: { Codigo: string }) => e.Codigo);
+  if (codigos.includes('E0120') && cfg.informarIM) ({ r, j } = await tentar(false));
+  else if (!cfg.informarIM && (j.erros || []).some((e: { Descricao: string }) => /IM do prestador.*(deve|obrigat)/i.test(e.Descricao) && !/não deve/i.test(e.Descricao))) ({ r, j } = await tentar(true));
+
+  if (r.status !== 201 || !j.chaveAcesso) {
+    const erros = (j.erros || []).map((e: { Codigo: string; Descricao: string; Complemento?: string }) =>
+      `${e.Codigo}: ${e.Descricao}${e.Complemento ? ' (' + e.Complemento + ')' : ''}`);
+    throw new Error('A Receita recusou a nota. ' + (erros.join(' | ') || `Resposta ${r.status}: ${(r.texto || '').slice(0, 200)}`));
+  }
+  // Nota gerada: guarda o XML, avança o número e grava na OS.
+  const xmlNota = new TextDecoder().decode(new Uint8Array(await new Response(
+    new Blob([Uint8Array.from(atob(j.nfseXmlGZipB64), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
+  await admin.storage.from('certificados').upload(`notas/${j.chaveAcesso}.xml`, new Blob([xmlNota], { type: 'application/xml' }), { upsert: true });
+  cfg.proximo[amb] = numero + 1;
+  await gravarConfigNfse(cfg);
+  const nfse = {
+    chave: j.chaveAcesso, numero: (xmlNota.match(/<nNFSe>(\d+)<\/nNFSe>/) || [])[1] || '', nDPS: numero, serie: cfg.serie,
+    ambiente: Number(amb), valor, emitidaEm: new Date().toISOString(), descricao,
+  };
+  const novo = { ...os, nfse, notaFiscal: 'com' };
+  await admin.from('orcamentos').update({ dados: novo, atualizado_em: new Date().toISOString() }).eq('id', String(corpo.osId));
+  return { nfse, alertas: j.alertas || null };
 }
 
 Deno.serve(async (req) => {
@@ -95,6 +262,43 @@ Deno.serve(async (req) => {
       const cfg = await admin.from('config').upsert({ chave: 'certificado_info', valor: resumo });
       if (cfg.error) throw cfg.error;
       return resposta({ certificado: resumo });
+    }
+
+    if (corpo.acao === 'nfse-config') {
+      const cfg = await lerConfigNfse();
+      return resposta({ config: cfg });
+    }
+
+    if (corpo.acao === 'nfse-salvar-config') {
+      if (!quem.admin) return resposta({ erro: 'Só o administrador pode alterar os dados da nota fiscal.' }, 403);
+      const atual = await lerConfigNfse();
+      const n = corpo.config || {};
+      const novo = { ...atual };
+      if (n.ambiente !== undefined) novo.ambiente = String(n.ambiente) === '1' ? 1 : 2;
+      if (n.aliqSN !== undefined) {
+        const a = Number(String(n.aliqSN).replace(',', '.'));
+        if (!(a >= 0 && a <= 33)) return resposta({ erro: 'Alíquota do Simples inválida.' }, 400);
+        novo.aliqSN = a;
+      }
+      for (const k of ['descricao', 'infoCompl', 'email'] as const) if (typeof n[k] === 'string') novo[k] = n[k].trim().slice(0, 2000);
+      if (n.proximo && typeof n.proximo === 'object') for (const a of ['1', '2']) if (Number(n.proximo[a]) >= 1) novo.proximo[a] = Math.floor(Number(n.proximo[a]));
+      await gravarConfigNfse(novo);
+      return resposta({ config: novo });
+    }
+
+    if (corpo.acao === 'nfse-emitir') {
+      if (!quem.admin && !quem.permissoes.includes('orcamentos') && !quem.permissoes.includes('financeiro'))
+        return resposta({ erro: 'Você não tem permissão para emitir nota fiscal.' }, 403);
+      try { return resposta(await emitirNfse(quem, corpo)); } catch (e) { return resposta({ erro: String(e?.message || e) }, 400); }
+    }
+
+    if (corpo.acao === 'nfse-pdf') {
+      const chave = String(corpo.chave || '').replace(/[^0-9A-Za-z]/g, '');
+      if (chave.length !== 50) return resposta({ erro: 'Chave da nota inválida.' }, 400);
+      const amb = String(corpo.ambiente) === '1' ? '1' : '2';
+      const r = await receita(quem.token, `${ADN[amb]}/danfse/${chave}`);
+      if (r.status !== 200 || !r.base64) return resposta({ erro: `A Receita não devolveu o PDF agora (${r.status}). Tente de novo em alguns minutos.`, detalhe: (r.texto || '').slice(0, 300) }, 502);
+      return resposta({ pdf: r.base64 });
     }
 
     return resposta({ erro: 'Ação desconhecida.' }, 400);

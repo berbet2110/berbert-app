@@ -558,7 +558,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-06.11';
+const VERSAO_APP = '2026-12-16.1';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2310,6 +2310,7 @@ function paginaOrcamento(el, id) {
         ${ISCAS.ativos((DB.obter('clientes', o.clienteId) || {}).iscas).length ? '<button class="btn sec peq" id="iscas-orc">Porta-iscas</button>' : ''}
         <button class="btn sec peq" id="aprov-orc">Link para aprovação</button>
         <button class="btn sec peq" id="pix-orc">PIX</button>
+        <button class="btn sec peq" id="nfse-orc">${o.nfse && o.nfse.chave ? `NFS-e nº ${esc(o.nfse.numero || '')}${o.nfse.ambiente === 2 ? ' (teste)' : ''}` : 'Emitir NFS-e'}</button>
         <button class="btn sec peq" id="rec-orc">Recomendações</button>
         <button class="btn sec peq" id="imp-orc">Imprimir Ordem de Serviço</button>
         <button class="btn peq" id="imp-faes">Imprimir FAES / PDF</button></div>`}
@@ -2410,6 +2411,7 @@ function paginaOrcamento(el, id) {
   });
   $('#imp-orc', el).addEventListener('click', () => imprimirOrcamento(DB.obter('orcamentos', o.id)));
   $('#pix-orc', el).addEventListener('click', () => janelaPix(DB.obter('orcamentos', o.id)));
+  $('#nfse-orc', el).addEventListener('click', () => janelaNfse(o.id, () => paginaOrcamento(el, o.id)));
   $('#aprov-orc', el).addEventListener('click', () => janelaAprovacao(o.id));
   $('#rec-orc', el).addEventListener('click', () => imprimirRecomendacoes(DB.obter('orcamentos', o.id) || o));
   const btIscas = $('#iscas-orc', el);
@@ -3386,6 +3388,138 @@ async function painelCertificado(caixa) {
   try { desenhar((await DB.fiscal('certificado-info')).certificado); } catch (err) { desenhar(null, 'Não foi possível consultar o certificado: ' + err.message); }
 }
 
+// ---------- NFS-e Nacional ----------
+const linhaNf = (rotulo, html) => `<div class="nf-linha"><span>${rotulo}</span><div>${html}</div></div>`;
+// Parâmetros da emissão. Ambiente de testes = notas sem valor fiscal (para conferir antes de ligar a produção).
+async function painelNfse(caixa) {
+  const adm = DB.perfil().admin;
+  const desenhar = (c, erro) => {
+    const prod = Number(c.ambiente) === 1;
+    caixa.innerHTML = `<h3>Nota fiscal — emissão (NFS-e Nacional)</h3>
+      ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
+      <p class="ajuda">As notas são emitidas direto no sistema nacional da NFS-e (o mesmo do portal), com o certificado A1.
+        Série <b>${esc(c.serie)}</b> (a série 70000 é a do portal, então os números não se misturam) · serviço <b>07.13.01</b> · NBS <b>1.1803.21.00</b> · Simples Nacional (ME).</p>
+      <div class="info-cert" style="margin-bottom:12px">Situação: ${prod ? '<span class="tag verde">PRODUÇÃO — notas valem de verdade</span>' : '<span class="tag amarelo">TESTES — notas sem valor fiscal</span>'}</div>
+      <form class="form" id="form-nfse">
+        <label>Ambiente<select name="ambiente" ${adm ? '' : 'disabled'}>${opcoes([['2', 'Testes (sem valor fiscal)'], ['1', 'Produção (nota fiscal de verdade)']], String(c.ambiente))}</select></label>
+        <label>Alíquota do Simples Nacional do mês (%)<input name="aliqSN" inputmode="decimal" value="${esc(String(c.aliqSN).replace('.', ','))}" ${adm ? '' : 'disabled'}></label>
+        <label>Próximo nº da DPS — produção<input name="prox1" type="number" min="1" value="${esc(c.proximo['1'])}" ${adm ? '' : 'disabled'}></label>
+        <label>Próximo nº da DPS — testes<input name="prox2" type="number" min="1" value="${esc(c.proximo['2'])}" ${adm ? '' : 'disabled'}></label>
+        <label class="full">Descrição padrão do serviço<textarea name="descricao" ${adm ? '' : 'disabled'}>${esc(c.descricao)}</textarea></label>
+        <label class="full">Informações complementares (saem em todas as notas)<textarea name="infoCompl" ${adm ? '' : 'disabled'}>${esc(c.infoCompl)}</textarea></label>
+        <p class="ajuda full" style="margin:0">A alíquota do Simples muda todo mês: confira com a contabilidade e atualize aqui. O número da DPS avança sozinho a cada nota.</p>
+        ${adm ? '<div class="form-acoes"><button class="btn">Salvar</button></div>' : ''}
+      </form>`;
+    const form = $('#form-nfse', caixa);
+    if (adm) form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (form.ambiente.value === '1' && Number(c.ambiente) !== 1
+        && !confirmar('Ligar a PRODUÇÃO? A partir de agora as notas emitidas valem de verdade e vão para a prefeitura e a Receita.')) return;
+      enviando($('button', form), async () => {
+        try {
+          const r = await DB.fiscal('nfse-salvar-config', { config: {
+            ambiente: form.ambiente.value, aliqSN: form.aliqSN.value, descricao: form.descricao.value, infoCompl: form.infoCompl.value,
+            proximo: { 1: form.prox1.value, 2: form.prox2.value } } });
+          avisar('Dados da nota fiscal salvos.');
+          desenhar(r.config);
+        } catch (err) { desenhar(c, err.message); }
+      });
+    });
+  };
+  try { desenhar((await DB.fiscal('nfse-config')).config); } catch (err) { caixa.innerHTML = `<h3>Nota fiscal — emissão (NFS-e Nacional)</h3><p class="erro">${esc(err.message)}</p>`; }
+}
+
+async function baixarDanfse(n) {
+  const r = await DB.fiscal('nfse-pdf', { chave: n.chave, ambiente: n.ambiente });
+  const bin = atob(r.pdf);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `NFS-e ${n.numero || n.chave}.pdf`; a.target = '_blank';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// Janela da NFS-e da ordem de serviço: emitir (com conferência) ou ver a nota já emitida.
+async function janelaNfse(osId, aoTerminar) {
+  const o = DB.obter('orcamentos', osId);
+  if (!o) return;
+  const cli = DB.obter('clientes', o.clienteId) || {};
+  const doc = digitos(cli.documento);
+  const fmtDoc = doc.length === 14 ? doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+    : doc.length === 11 ? doc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : '';
+  const verNota = (n, alertas) => {
+    abrirModal(`NFS-e nº ${n.numero || ''}${n.ambiente === 2 ? ' (TESTE)' : ''}`, `
+      ${n.ambiente === 2 ? '<p class="aviso-teste"><b>Nota de TESTE</b> — emitida no ambiente de testes, sem valor fiscal.</p>' : ''}
+      <div class="det">
+        ${linhaNf('Cliente', esc(cli.nome || '—') + (fmtDoc ? ` — ${fmtDoc}` : ''))}
+        ${linhaNf('Valor', moeda(n.valor))}
+        ${linhaNf('Emitida em', esc(new Date(n.emitidaEm).toLocaleString('pt-BR')))}
+        ${linhaNf('Nº da DPS', esc(`${n.nDPS} (série ${n.serie})`))}
+        ${linhaNf('Descrição', esc(n.descricao || ''))}
+        ${linhaNf('Chave de acesso', `<code class="chave-nfse">${esc(n.chave)}</code>`)}
+      </div>
+      ${alertas ? `<p class="ajuda">Avisos da Receita: ${esc(JSON.stringify(alertas))}</p>` : ''}
+      <div class="form-acoes">
+        <button class="btn sec" id="nf-copiar">Copiar chave</button>
+        <button class="btn" id="nf-pdf">Baixar PDF (DANFSe)</button>
+      </div>
+      <p class="ajuda">Se o PDF não vier, consulte a nota pela chave no portal nacional: nfse.gov.br → Consulta pública.</p>`, (m) => {
+      $('#nf-copiar', m).addEventListener('click', () => navigator.clipboard.writeText(n.chave).then(() => avisar('Chave copiada.')));
+      $('#nf-pdf', m).addEventListener('click', (e) => {
+        const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = 'Buscando na Receita...';
+        baixarDanfse(n).catch((err) => avisar(err.message, 'erro', 8000)).finally(() => { b.disabled = false; b.textContent = t; });
+      });
+    });
+  };
+  if (o.nfse && o.nfse.chave) return verNota(o.nfse);
+
+  abrirModal('Emitir NFS-e', '<div class="vazio">Carregando...</div>');
+  let cfg;
+  try { cfg = (await DB.fiscal('nfse-config')).config; } catch (err) { $('#modal-corpo').innerHTML = `<p class="erro">${esc(err.message)}</p>`; return; }
+  const prod = Number(cfg.ambiente) === 1;
+  const itens = (o.itens || []).map((i) => String(i.descricao || '').trim()).filter(Boolean);
+  const descPadrao = itens.length ? 'REFERENTE A ' + itens.join(', ').toUpperCase() : '';
+  const avisos = [];
+  if (!doc) avisos.push('O cliente não tem CPF/CNPJ no cadastro: a nota sai <b>sem tomador identificado</b>.');
+  else if (doc.length !== 11 && doc.length !== 14) avisos.push('O CPF/CNPJ do cliente está incompleto — corrija no cadastro antes de emitir.');
+  if (doc && !digitos(cli.cep) && !cli.cidade) avisos.push('Cliente sem CEP/cidade: a nota sai sem o endereço do tomador.');
+  $('#modal-titulo').textContent = prod ? 'Emitir NFS-e' : 'Emitir NFS-e — TESTE';
+  $('#modal-corpo').innerHTML = `
+    ${prod ? '' : '<p class="aviso-teste"><b>Ambiente de TESTES</b> — a nota não tem valor fiscal. Para emitir de verdade, troque para Produção em Configurações.</p>'}
+    <form class="form" id="form-emitir-nf">
+      <div class="full det">
+        ${linhaNf('Tomador', esc(cli.nome || '—') + (fmtDoc ? ` — ${fmtDoc}` : ''))}
+        ${linhaNf('Endereço', esc([montarEndereco(cli) || cli.endereco, cli.bairro, cli.cidade, cli.cep && 'CEP ' + cli.cep].filter(Boolean).join(', ') || '—'))}
+        ${linhaNf('Serviço', '07.13.01 — ' + esc(cfg.descricao))}
+        ${linhaNf('Simples Nacional', esc(String(cfg.aliqSN).replace('.', ',')) + '% (alíquota do mês)')}
+      </div>
+      ${avisos.map((a) => `<p class="full aviso-teste">${a}</p>`).join('')}
+      <label>Valor da nota (R$)<input name="valor" inputmode="decimal" required value="${esc(totalOrcamento(o).toFixed(2).replace('.', ','))}"></label>
+      <label class="full">Descrição do serviço (aparece na nota)<textarea name="descricao" required>${esc(descPadrao)}</textarea></label>
+      <div class="form-acoes"><button class="btn">${prod ? 'Emitir nota fiscal' : 'Emitir nota de teste'}</button></div>
+    </form>`;
+  const form = $('#form-emitir-nf');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const valor = num(form.valor.value);
+    if (!(valor > 0)) return avisar('Informe o valor da nota.', 'erro');
+    if (prod && !confirmar(`Emitir a nota fiscal de ${moeda(valor)} para ${cli.nome || 'o cliente'}? Depois de emitida, só dá para cancelar pelo portal.`)) return;
+    const b = $('button', form); b.disabled = true; b.textContent = 'Enviando para a Receita...';
+    DB.fiscal('nfse-emitir', { osId, valor, descricao: form.descricao.value })
+      .then((r) => {
+        DB.salvarItem('orcamentos', { id: osId, nfse: r.nfse, notaFiscal: 'com' });
+        avisar(`NFS-e nº ${r.nfse.numero} emitida!`);
+        if (aoTerminar) aoTerminar();
+        verNota(r.nfse, r.alertas);
+      })
+      .catch((err) => { avisar('Nota não emitida.', 'erro'); b.disabled = false; b.textContent = prod ? 'Emitir nota fiscal' : 'Emitir nota de teste';
+        let p = $('#nf-erro'); if (!p) { p = document.createElement('p'); p.id = 'nf-erro'; p.className = 'erro full'; form.prepend(p); }
+        p.textContent = err.message; });
+  });
+}
+
 // Imagem da assinatura: reduz para no máximo 600 px de largura e deixa o fundo branco transparente.
 function imagemAssinatura(arq) {
   return new Promise((ok, falha) => {
@@ -3416,6 +3550,7 @@ function configuracoes(el) {
     ${DB.perfil().admin ? '<div class="cartao" id="cartao-backups"><h3>Backups automáticos</h3><div class="vazio">Carregando...</div></div>' : ''}
     ${DB.perfil().admin ? '<div class="cartao" id="cartao-google"><h3>Agenda do Google</h3><div class="vazio">Carregando...</div></div>' : ''}
     <div class="cartao" id="cartao-certificado"><h3>Nota fiscal — certificado digital A1</h3><div class="vazio">Carregando...</div></div>
+    <div class="cartao" id="cartao-nfse"><h3>Nota fiscal — emissão (NFS-e Nacional)</h3><div class="vazio">Carregando...</div></div>
     <div class="cartao"><h3>Dados da empresa (aparecem nas ordens de serviço e laudos)</h3>
       <form class="form" id="form-cfg">
         ${campo('Nome da empresa', 'empresa', c.empresa || 'Dedetizadora Berbert', 'text', 'full')}
@@ -3460,6 +3595,7 @@ function configuracoes(el) {
         <label class="btn sec">Restaurar / importar backup<input type="file" id="importar" accept="application/json,.json" hidden></label>
       </div></div>`;
   painelCertificado($('#cartao-certificado', el));
+  painelNfse($('#cartao-nfse', el));
   if (DB.perfil().admin) painelBackups($('#cartao-backups', el));
   if (DB.perfil().admin) painelGoogle($('#cartao-google', el));
   $('#form-cfg', el).addEventListener('submit', (e) => {

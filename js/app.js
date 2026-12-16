@@ -561,7 +561,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-16.4';
+const VERSAO_APP = '2026-12-16.5';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -1886,6 +1886,7 @@ const FILTROS_ORC = [['geral', 'Geral'], ['numero', 'Por Número'], ['em_execuca
 
 function orcamentos(el) {
   const agendar = DB.pode('agenda');
+  const notas = DB.pode('notas');
   const todos = DB.listar('orcamentos');
   const contagem = { geral: todos.length };
   todos.forEach((o) => { const st = statusOrc(o); contagem[st] = (contagem[st] || 0) + 1; });
@@ -1937,6 +1938,8 @@ function orcamentos(el) {
         <td><div class="acoes">
           <button class="btn peq" data-acao="imprimir" data-id="${o.id}">Imprimir FAES</button>
           ${agendar && statusOrc(o) === 'em_execucao' ? `<button class="btn sec peq" data-acao="agendar" data-id="${o.id}">Agendar</button>` : ''}
+          <button class="btn sec peq" data-acao="art" data-id="${o.id}" title="Dados da ART desta ordem">${o.art ? 'ART ✓' : 'ART'}</button>
+          ${notas ? `<button class="btn sec peq" data-acao="nf" data-id="${o.id}">${o.nfse && o.nfse.chave ? `NFS-e nº ${esc(o.nfse.numero || '')}` : 'Nota fiscal'}</button>` : ''}
           <button class="btn sec peq" data-acao="editar" data-id="${o.id}">Editar</button>
           <button class="btn sec peq" data-acao="excluir" data-id="${o.id}">Excluir</button>
         </div></td></tr>`;
@@ -1972,6 +1975,11 @@ function orcamentos(el) {
     e.preventDefault();
     const o = DB.obter('orcamentos', b.dataset.id);
     if (b.dataset.acao === 'imprimir') imprimirFAES(o);
+    if (b.dataset.acao === 'art') janelaART(o, desenhar);
+    if (b.dataset.acao === 'nf') {
+      if (o.nfse && o.nfse.chave) verNotaFiscal(DB.obter('notas', o.nfse.chave) || { ...o.nfse, id: o.nfse.chave, osId: o.id, osNumero: o.numero, clienteId: o.clienteId });
+      else novaNotaFiscal(desenhar, { clienteId: o.clienteId, osId: o.id });
+    }
     if (b.dataset.acao === 'editar') abrirOrcamento(o.id);
     if (b.dataset.acao === 'agendar') {
       formAgendamento(null, {
@@ -1982,6 +1990,75 @@ function orcamentos(el) {
     }
     if (b.dataset.acao === 'excluir' && confirmar('Excluir esta ordem de serviço?')) { DB.remover('orcamentos', o.id); render(); }
   });
+}
+
+/* ---------- ART (dados de cada ordem de serviço, como no sistema anterior) ---------- */
+const fmtCep = (c) => { const d = digitos(c); return d.length === 8 ? d.slice(0, 5) + '-' + d.slice(5) : (c || ''); };
+// Dados da ART: os salvos na ordem ou, se ainda não tem, montados do cadastro do cliente.
+function dadosART(o) {
+  if (o.art) return o.art;
+  const c = DB.obter('clientes', o.clienteId) || {};
+  const endereco = c.logradouro
+    ? [c.logradouro, c.numero || 'S/N', c.complemento || '......'].join(', ') + (c.cep ? ', CEP: ' + fmtCep(c.cep) : '')
+    : [c.endereco, c.cep && 'CEP: ' + fmtCep(c.cep)].filter(Boolean).join(', ');
+  return {
+    doc: fmtDocNf(digitos(c.documento)) || c.documento || '',
+    data: o.data || hojeISO(),
+    valor: totalOrcamento(o),
+    nome: c.nome || '',
+    endereco,
+    bairro: c.bairro || '',
+    cidade: (c.cidade || '').replace(/\s*\/\s*([A-Za-z]{2})$/, ' - $1'),
+    local: '',
+  };
+}
+function janelaART(o, aoSalvar) {
+  const a = dadosART(o);
+  abrirModal(`Dados ART referente ordem: ${o.numero}`, `
+    ${o.art ? '' : '<p class="ajuda">Preenchido com o cadastro do cliente. Confira e clique em <b>Salvar ART</b>.</p>'}
+    <form class="form" id="form-art">
+      ${campo('CPF/CNPJ', 'doc', a.doc)}
+      ${campo('Data', 'data', a.data, 'date')}
+      <label>Valor R$<input name="valor" inputmode="decimal" value="${esc(num(a.valor).toFixed(2).replace('.', ','))}"></label>
+      ${campo('Nome', 'nome', a.nome, 'text', 'full')}
+      ${campo('Endereço', 'endereco', a.endereco, 'text', 'full')}
+      ${campo('Bairro', 'bairro', a.bairro)}
+      ${campo('Cidade', 'cidade', a.cidade)}
+      ${campo('Local de prestação do serviço', 'local', a.local, 'text', 'full')}
+      <div class="form-acoes">
+        ${o.art ? '<button type="button" class="btn sec perigo-texto" id="art-apagar">Apagar ART</button>' : ''}
+        <button type="button" class="btn sec" id="art-voltar">Voltar</button>
+        <button class="btn">Salvar ART</button></div>
+    </form>`, (m) => {
+    const form = $('#form-art', m);
+    $('#art-voltar', m).addEventListener('click', fecharModal);
+    const apagar = $('#art-apagar', m);
+    if (apagar) apagar.addEventListener('click', () => {
+      if (!confirmar('Apagar os dados da ART desta ordem?')) return;
+      DB.salvarItem('orcamentos', { id: o.id, art: null }); fecharModal(); avisar('ART apagada.'); if (aoSalvar) aoSalvar();
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const d = lerForm(form);
+      if (!d.data) return avisar('Informe a data.', 'erro');
+      DB.salvarItem('orcamentos', { id: o.id, art: { ...d, valor: num(d.valor), salvoEm: new Date().toISOString() } });
+      fecharModal(); avisar('ART salva.'); if (aoSalvar) aoSalvar();
+    });
+  });
+}
+// Folhas no formato do sistema anterior: 6 ARTs por página A4.
+function htmlARTs(lista) {
+  const bloco = ({ a }) => `<div class="art-item">
+      <div class="art-l"><b>CPF/CNPJ:</b><span>${esc(a.doc || '')}</span><span class="art-data">${esc(dataBR(a.data))}</span><span class="art-valor">R$ ${esc(moeda(a.valor).replace(/^R\$\s*/, ''))}</span></div>
+      <div class="art-l"><b>Nome:</b><span>${esc(a.nome || '')}</span></div>
+      <div class="art-l"><b>Endereço:</b><span>${esc(a.endereco || '')}</span></div>
+      <div class="art-l"><b>Bairro:</b><span>${esc(a.bairro || '')}</span></div>
+      <div class="art-l"><b>Cidade:</b><span>${esc(a.cidade || '')}</span></div>
+      ${a.local ? `<div class="art-l"><b>Local:</b><span>${esc(a.local)}</span></div>` : ''}
+    </div>`;
+  const folhas = [];
+  for (let i = 0; i < lista.length; i += 6) folhas.push(`<div class="art-folha">${lista.slice(i, i + 6).map(bloco).join('')}</div>`);
+  return `<style>@page { size: A4; margin: 10mm; }</style><div class="arts">${folhas.join('')}</div>`;
 }
 
 /* ---------- Importação de orçamentos por planilha (.csv) ---------- */
@@ -3639,11 +3716,14 @@ function verNotaFiscal(n, alertas) {
     </div>
     ${alertas ? `<p class="ajuda">Avisos da Receita: ${esc(JSON.stringify(alertas))}</p>` : ''}
     <div class="form-acoes">
+      ${n.ambiente === 2 && n.osId && DB.obter('orcamentos', n.osId) ? '<button class="btn sec" id="nf-nova">Emitir outra nota para esta OS</button>' : ''}
       <button class="btn sec" id="nf-copiar">Copiar chave</button>
       <button class="btn" id="nf-pdf">PDF / Imprimir (DANFSe)</button>
     </div>
     <p class="ajuda">Na janela de impressão, escolha <b>Salvar como PDF</b> para guardar ou mandar ao cliente.</p>`, (m) => {
     $('#nf-copiar', m).addEventListener('click', () => navigator.clipboard.writeText(n.chave).then(() => avisar('Chave copiada.')));
+    const nova = $('#nf-nova', m);
+    if (nova) nova.addEventListener('click', () => novaNotaFiscal(() => render(), { clienteId: n.clienteId, osId: n.osId }));
     $('#nf-pdf', m).addEventListener('click', (e) => {
       const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = 'Gerando...';
       baixarDanfse(n).catch((err) => avisar(err.message, 'erro', 8000)).finally(() => { b.disabled = false; b.textContent = t; });
@@ -3652,7 +3732,7 @@ function verNotaFiscal(n, alertas) {
 }
 
 // Nova nota: escolhe o cliente e, se quiser, a ordem de serviço (preenche valor e descrição pelos itens).
-async function novaNotaFiscal(aoTerminar) {
+async function novaNotaFiscal(aoTerminar, preset = {}) {
   abrirModal('Nova nota fiscal', '<div class="vazio">Carregando...</div>');
   let cfg;
   try { cfg = (await DB.fiscal('nfse-config')).config; } catch (err) { $('#modal-corpo').innerHTML = `<p class="erro">${esc(err.message)}</p>`; return; }
@@ -3700,6 +3780,16 @@ async function novaNotaFiscal(aoTerminar) {
     const itens = (o.itens || []).map((i) => String(i.descricao || '').trim()).filter(Boolean);
     if (itens.length) form.descricao.value = 'REFERENTE A ' + itens.join(', ').toUpperCase();
   });
+  const cliPreset = preset.clienteId && DB.obter('clientes', preset.clienteId);
+  if (cliPreset) {
+    form.clienteId.value = cliPreset.id; $('.bc-texto', form).value = cliPreset.nome || '';
+    preencherCliente(cliPreset);
+    const oPreset = preset.osId && DB.obter('orcamentos', preset.osId);
+    if (oPreset) {
+      if (![...selOs.options].some((op) => op.value === oPreset.id)) selOs.insertAdjacentHTML('beforeend', `<option value="${oPreset.id}">Nº ${esc(oPreset.numero)} — ${esc(dataBR(oPreset.data))} — ${moeda(totalOrcamento(oPreset))}</option>`);
+      selOs.value = oPreset.id; selOs.dispatchEvent(new Event('change'));
+    }
+  }
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const clienteId = form.clienteId.value;

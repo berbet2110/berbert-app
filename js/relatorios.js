@@ -15,7 +15,7 @@ function whatsCliente(cli, msg) {
   window.open(cel ? linkWhats(cel.numero, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
 }
 
-const PERIODOS_REL = [['12m', 'Últimos 12 meses'], ['ano', 'Este ano'], ['ano_passado', 'Ano passado'], ['mes', 'Este mês'], ['mes_passado', 'Mês passado'], ['outro', 'Escolher datas']];
+const PERIODOS_REL = [['hoje', 'Hoje'], ['12m', 'Últimos 12 meses'], ['ano', 'Este ano'], ['ano_passado', 'Ano passado'], ['mes', 'Este mês'], ['mes_passado', 'Mês passado'], ['outro', 'Escolher datas']];
 // Carregado na primeira abertura (este arquivo é lido antes do app.js, onde fica carregarEstado).
 let estadoRel = null;
 
@@ -24,6 +24,7 @@ function intervaloRel(e = estadoRel) {
   const ano = hoje.slice(0, 4);
   const iniMes = hoje.slice(0, 8) + '01';
   switch (e.periodo) {
+    case 'hoje': return [hoje, hoje];
     case 'ano': return [ano + '-01-01', hoje];
     case 'ano_passado': return [`${ano - 1}-01-01`, `${ano - 1}-12-31`];
     case 'mes': return [iniMes, hoje];
@@ -58,17 +59,18 @@ function relatorios(el) {
   if (!estadoRel) estadoRel = carregarEstado('relatorios', { aba: 'faturamento', periodo: '12m', de: '', ate: '' });
   const [de, ate] = intervaloRel();
   if (estadoRel.aba === 'comissao') estadoRel.aba = 'faturamento';
-  const abas = [['faturamento', 'Faturamento'], ['renovar', 'Clientes para renovar']];
+  const abas = [['faturamento', 'Faturamento'], ['renovar', 'Clientes para renovar'], ['arts', 'ARTs por período']];
   el.innerHTML = `
     <div class="cabecalho"><h2>Relatórios</h2></div>
     <div class="abas">${abas.map(([k, r]) => `<button class="aba ${estadoRel.aba === k ? 'ativa' : ''}" data-aba="${k}">${r}</button>`).join('')}</div>
     ${estadoRel.aba !== 'renovar' ? `<div class="filtros rel-filtros">
       <label>Período<select id="rel-periodo">${opcoes(PERIODOS_REL, estadoRel.periodo)}</select></label>
       ${estadoRel.periodo === 'outro' ? `${campo('De', 'de', de, 'date', 'id="rel-de"')}${campo('Até', 'ate', ate, 'date', 'id="rel-ate"')}` : ''}
-      <span class="ajuda">${dataBR(de)} a ${dataBR(ate)} · ordens de serviço finalizadas</span></div>` : ''}
+      <span class="ajuda">${dataBR(de)} a ${dataBR(ate)} · ${estadoRel.aba === 'arts' ? 'pela data da ART' : 'ordens de serviço finalizadas'}</span></div>` : ''}
     <div id="rel-corpo"></div>`;
   const corpo = $('#rel-corpo', el);
   if (estadoRel.aba === 'renovar') relRenovar(corpo);
+  else if (estadoRel.aba === 'arts') relARTs(corpo, de, ate);
   else relFaturamento(corpo, de, ate);
 
   $('.abas', el).addEventListener('click', (e) => {
@@ -81,6 +83,38 @@ function relatorios(el) {
     const i = $(`#rel-${k}`, el);
     if (i) i.addEventListener('change', () => { estadoRel[k] = i.value; guardarEstado('relatorios', estadoRel); relatorios(el); });
   });
+}
+
+// ARTs por período: as salvas em cada ordem de serviço (botão ART na lista de OS), na ordem da data.
+function relARTs(el, de, ate) {
+  const desenhar = () => {
+    const lista = DB.listar('orcamentos')
+      .filter((o) => statusOrc(o) !== 'cancelado' && (o.art || (estadoRel.artTodas && statusOrc(o) === 'finalizado')))
+      .map((o) => ({ o, a: dadosART(o) }))
+      .filter(({ a }) => a.data && a.data >= de && a.data <= ate)
+      .sort((x, y) => x.a.data.localeCompare(y.a.data) || x.o.numero - y.o.numero);
+    const total = lista.reduce((s, x) => s + num(x.a.valor), 0);
+    el.innerHTML = `<div class="cartao">
+      <div class="filtros">
+        <label class="check"><input type="checkbox" id="art-todas" ${estadoRel.artTodas ? 'checked' : ''}> Incluir ordens finalizadas sem ART salva (usa o cadastro do cliente)</label>
+        <button class="btn" id="art-imprimir" ${lista.length ? '' : 'disabled'}>Gerar relatório (PDF)</button>
+      </div>
+      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>OS</th><th>Nome</th><th>CPF/CNPJ</th><th>Cidade</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+        ${lista.map(({ o, a }) => `<tr><td>${dataBR(a.data)}</td><td>${esc(o.numero)}${o.art ? '' : ' <span class="tag amarelo" title="Dados do cadastro; ART ainda não salva">cadastro</span>'}</td>
+          <td>${esc(a.nome)}</td><td>${esc(a.doc)}</td><td>${esc(a.cidade)}</td><td class="num">${moeda(a.valor)}</td>
+          <td><button class="btn sec peq" data-art="${o.id}">ART</button></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="ajuda">${lista.length} ART(s) · total ${moeda(total)} · o PDF sai com 6 por folha A4.</p>`
+      : '<div class="vazio">Nenhuma ART no período. Use o botão <b>ART</b> na lista de Ordens de Serviço para preencher.</div>'}
+    </div>`;
+    $('#art-todas', el).addEventListener('change', (e) => { estadoRel.artTodas = e.target.checked; guardarEstado('relatorios', estadoRel); desenhar(); });
+    $('#art-imprimir', el).addEventListener('click', () => imprimir(htmlARTs(lista)));
+  };
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-art]');
+    if (b) janelaART(DB.obter('orcamentos', b.dataset.art), desenhar);
+  });
+  desenhar();
 }
 
 function relFaturamento(el, de, ate) {

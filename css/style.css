@@ -700,3 +700,22 @@ td.num, th.num { text-align: right; }
 tr[data-nota] { cursor: pointer; }
 tr[data-nota]:hover td { background: rgba(143, 188, 36, .07); }
 td small.suave, span.suave { color: var(--suave); }
+/* DANFSe gerado pelo sistema */
+.danfse { font-size: 11px; max-width: 780px; }
+.danfse .dn-teste { text-align: center; font-weight: 800; color: #b00; border: 2px solid #b00; padding: 4px; margin-bottom: 8px; letter-spacing: .5px; }
+.danfse .dn-topo { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 12px; align-items: center; border: 1px solid #000; padding: 8px 10px; }
+.danfse .dn-tit { font-size: 18px; }
+.danfse .dn-mun { text-align: center; font-size: 12px; }
+.danfse .dn-qr svg { display: block; }
+.danfse h4 { margin: 8px 0 0; padding: 3px 8px; background: #e9ece6; border: 1px solid #000; border-bottom: 0; font-size: 11px; text-transform: uppercase; }
+.danfse .dn-bloco { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #000; border-top-width: 1px; }
+.danfse .dn-bloco + .dn-bloco { border-top: 0; }
+.danfse .dn-c { padding: 4px 8px; border-right: 1px solid #ccc; border-bottom: 1px solid #ccc; min-width: 0; }
+.danfse .dn-c span { display: block; font-size: 9px; color: #444; text-transform: uppercase; }
+.danfse .dn-c b { font-weight: 600; word-break: break-word; }
+.danfse .dn-l2 { grid-column: span 2; }
+.danfse .dn-l3 { grid-column: span 3; }
+.danfse .dn-chave { font-family: monospace; font-size: 12px; letter-spacing: .5px; }
+.danfse .dn-total { margin-top: 8px; }
+.danfse .dn-destaque b { font-size: 14px; }
+.danfse .dn-rodape { font-size: 9px; color: #444; margin-top: 8px; }

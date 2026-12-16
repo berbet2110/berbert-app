@@ -4,7 +4,8 @@
 //   { acao: 'nfse-config' }                               -> parâmetros da NFS-e (qualquer usuário ativo)
 //   { acao: 'nfse-salvar-config', config }                -> altera os parâmetros (só administrador)
 //   { acao: 'nfse-emitir', clienteId, osId?, valor, descricao } -> monta, assina e envia a DPS; grava em notas (e na OS)
-//   { acao: 'nfse-pdf', chave, ambiente }                 -> DANFSe (PDF) da nota
+//   { acao: 'nfse-pdf', chave, ambiente }                 -> DANFSe (PDF) oficial da nota (só produção)
+//   { acao: 'nfse-xml', chave }                           -> XML autorizado da nota (para o DANFSe do sistema)
 // A ida e volta com a Receita passa pelo repassador do Vercel (api/sefin.js), porque o servidor da
 // Receita pede o certificado no meio da conexão e o Deno não aceita isso.
 // O .pfx fica na pasta privada "certificados" e a senha criptografada (AES-GCM com o segredo FISCAL_CHAVE)
@@ -301,6 +302,14 @@ Deno.serve(async (req) => {
       if (!quem.admin && !quem.permissoes.includes('notas'))
         return resposta({ erro: 'Você não tem permissão para emitir nota fiscal.' }, 403);
       try { return resposta(await emitirNfse(quem, corpo)); } catch (e) { return resposta({ erro: String(e?.message || e) }, 400); }
+    }
+
+    if (corpo.acao === 'nfse-xml') {
+      const chave = String(corpo.chave || '').replace(/[^0-9A-Za-z]/g, '');
+      if (chave.length !== 50) return resposta({ erro: 'Chave da nota inválida.' }, 400);
+      const { data: arq, error } = await admin.storage.from('certificados').download(`notas/${chave}.xml`);
+      if (error || !arq) return resposta({ erro: 'XML da nota não encontrado.' }, 404);
+      return resposta({ xml: await arq.text() });
     }
 
     if (corpo.acao === 'nfse-pdf') {

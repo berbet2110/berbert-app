@@ -561,7 +561,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-16.2';
+const VERSAO_APP = '2026-12-16.3';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -3430,16 +3430,86 @@ async function painelNfse(caixa) {
   try { desenhar((await DB.fiscal('nfse-config')).config); } catch (err) { caixa.innerHTML = `<h3>Nota fiscal — emissão (NFS-e Nacional)</h3><p class="erro">${esc(err.message)}</p>`; }
 }
 
+// DANFSe: na produção tenta o PDF oficial da Receita; nas notas de teste (a Receita não gera PDF)
+// ou se o oficial falhar, monta o DANFSe a partir do XML autorizado da nota e abre para imprimir/salvar em PDF.
 async function baixarDanfse(n) {
-  const r = await DB.fiscal('nfse-pdf', { chave: n.chave, ambiente: n.ambiente });
-  const bin = atob(r.pdf);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = `NFS-e ${n.numero || n.chave}.pdf`; a.target = '_blank';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  if (n.ambiente === 1) {
+    try {
+      const r = await DB.fiscal('nfse-pdf', { chave: n.chave, ambiente: n.ambiente });
+      const bin = atob(r.pdf);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = `NFS-e ${n.numero || n.chave}.pdf`; a.target = '_blank';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return;
+    } catch { /* usa o DANFSe do sistema */ }
+  }
+  const { xml } = await DB.fiscal('nfse-xml', { chave: n.chave });
+  imprimir(danfseHTML(xml, n), { umaPagina: true });
+}
+
+function danfseHTML(xml, n) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const el = (raiz, nome) => (raiz ? raiz.getElementsByTagNameNS('*', nome)[0] : null);
+  const tx = (raiz, nome) => { const e = el(raiz, nome); return e ? e.textContent.trim() : ''; };
+  const inf = el(doc, 'infNFSe'), emit = el(inf, 'emit'), dps = el(inf, 'infDPS');
+  const toma = el(dps, 'toma'), serv = el(dps, 'serv'), val = el(inf, 'valores'), vDps = el(dps, 'valores');
+  const endE = el(emit, 'enderNac'), endT = el(toma, 'end');
+  const dh = (v) => (v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—');
+  const d = (v) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '—');
+  const fmtCep = (c) => (c ? c.replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2-$3') : '');
+  const fmtFone = (f) => (f ? f.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : '');
+  const docT = tx(toma, 'CNPJ') || tx(toma, 'CPF');
+  const teste = tx(dps, 'tpAmb') === '2';
+  const chave = n.chave;
+  const campo = (rot, v, cls = '') => `<div class="dn-c ${cls}"><span>${rot}</span><b>${v || '-'}</b></div>`;
+  const vServ = num(tx(vDps, 'vServ')), vLiq = num(tx(val, 'vLiq')) || vServ;
+  const regSN = { 1: 'Não optante', 2: 'Optante - MEI', 3: 'Optante - Microempresa ou Empresa de Pequeno Porte (ME/EPP)' }[tx(dps, 'opSimpNac')] || '-';
+  return `<div class="doc danfse">
+    ${teste ? '<div class="dn-teste">NOTA DE TESTE — SEM VALOR FISCAL</div>' : ''}
+    <div class="dn-topo">
+      <div><b class="dn-tit">DANFSe</b><br>Documento Auxiliar da NFS-e</div>
+      <div class="dn-mun">Município: <b>${esc(tx(inf, 'xLocEmi'))}</b><br><small>Ambiente: ${teste ? 'Produção restrita (testes)' : 'Produção'}</small></div>
+      <div class="dn-qr">${PIX.qrSvg('https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=' + chave, 78)}</div>
+    </div>
+    <div class="dn-bloco">${campo('Chave de acesso da NFS-e', `<span class="dn-chave">${esc(chave)}</span>`, 'dn-l3')}</div>
+    <div class="dn-bloco">
+      ${campo('Número da NFS-e', esc(tx(inf, 'nNFSe')))}${campo('Competência', d(tx(dps, 'dCompet')))}${campo('Data e hora da emissão', dh(tx(inf, 'dhProc')))}
+      ${campo('Número da DPS', esc(tx(dps, 'nDPS')))}${campo('Série da DPS', esc(tx(dps, 'serie')))}${campo('Emissão da DPS', dh(tx(dps, 'dhEmi')))}
+    </div>
+    <h4>Prestador / fornecedor</h4>
+    <div class="dn-bloco">
+      ${campo('CNPJ', esc(fmtDocNf(tx(emit, 'CNPJ'))))}${campo('Inscrição municipal', esc(tx(emit, 'IM')))}${campo('Telefone', esc(fmtFone(tx(emit, 'fone'))))}
+      ${campo('Nome / nome empresarial', esc(tx(emit, 'xNome')), 'dn-l2')}${campo('E-mail', esc(tx(emit, 'email')))}
+      ${campo('Endereço', esc([tx(endE, 'xLgr'), tx(endE, 'nro'), tx(endE, 'xBairro')].filter(Boolean).join(', ')), 'dn-l2')}${campo('Município / UF · CEP', esc(`${tx(inf, 'xLocEmi')} / ${tx(endE, 'UF')} · ${fmtCep(tx(endE, 'CEP'))}`))}
+      ${campo('Simples Nacional', esc(regSN), 'dn-l3')}
+    </div>
+    <h4>Tomador / adquirente</h4>
+    <div class="dn-bloco">${toma ? `
+      ${campo('CPF / CNPJ', esc(fmtDocNf(docT)))}${campo('Nome / nome empresarial', esc(tx(toma, 'xNome')), 'dn-l2')}
+      ${campo('Endereço', esc([tx(endT, 'xLgr'), tx(endT, 'nro'), tx(endT, 'xCpl'), tx(endT, 'xBairro')].filter(Boolean).join(', ')), 'dn-l2')}${campo('Cód. IBGE · CEP', esc([tx(endT, 'cMun'), fmtCep(tx(endT, 'CEP'))].filter(Boolean).join(' · ')))}
+      ${campo('Telefone', esc(fmtFone(tx(toma, 'fone'))))}${campo('E-mail', esc(tx(toma, 'email')), 'dn-l2')}` : campo('Tomador', 'NÃO IDENTIFICADO NA NFS-e', 'dn-l3')}
+    </div>
+    <h4>Serviço prestado</h4>
+    <div class="dn-bloco">
+      ${campo('Código de tributação nacional', esc(tx(serv, 'cTribNac').replace(/^(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3')))}${campo('Código NBS', esc(tx(serv, 'cNBS').replace(/^(\d)(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3.$4')))}${campo('Local da prestação', esc(tx(inf, 'xLocPrestacao')))}
+      ${campo('Atividade', esc(tx(inf, 'xTribNac')), 'dn-l3')}
+      ${campo('Descrição do serviço', esc(tx(serv, 'xDescServ')), 'dn-l3')}
+    </div>
+    <h4>Tributação municipal (ISSQN)</h4>
+    <div class="dn-bloco">
+      ${campo('Tributação do ISSQN', 'Operação tributável')}${campo('Município de incidência', esc(tx(inf, 'xLocIncid')))}${campo('Retenção do ISSQN', tx(dps, 'tpRetISSQN') === '1' ? 'Não retido' : 'Retido')}
+      ${campo('Regime', 'Apuração dos tributos federais e municipal pelo Simples Nacional', 'dn-l3')}
+    </div>
+    <div class="dn-bloco dn-total">
+      ${campo('Valor do serviço', moeda(vServ))}${campo('Retenções', moeda(num(tx(val, 'vTotalRet'))))}${campo('Valor líquido da NFS-e', moeda(vLiq), 'dn-destaque')}
+    </div>
+    ${tx(serv, 'xInfComp') ? `<h4>Informações complementares</h4><div class="dn-bloco">${campo('', esc(tx(serv, 'xInfComp')), 'dn-l3')}</div>` : ''}
+    <p class="dn-rodape">A autenticidade desta NFS-e pode ser verificada pela leitura do QR Code ou pela consulta da chave de acesso no portal nacional da NFS-e (nfse.gov.br). Documento gerado pelo sistema a partir do XML autorizado.</p>
+  </div>`;
 }
 
 // ---------- Aba Notas fiscais ----------
@@ -3523,12 +3593,12 @@ function verNotaFiscal(n, alertas) {
     ${alertas ? `<p class="ajuda">Avisos da Receita: ${esc(JSON.stringify(alertas))}</p>` : ''}
     <div class="form-acoes">
       <button class="btn sec" id="nf-copiar">Copiar chave</button>
-      <button class="btn" id="nf-pdf">Baixar PDF (DANFSe)</button>
+      <button class="btn" id="nf-pdf">PDF / Imprimir (DANFSe)</button>
     </div>
-    <p class="ajuda">Se o PDF não vier, consulte a nota pela chave no portal nacional: nfse.gov.br → Consulta pública.</p>`, (m) => {
+    <p class="ajuda">Na janela de impressão, escolha <b>Salvar como PDF</b> para guardar ou mandar ao cliente.</p>`, (m) => {
     $('#nf-copiar', m).addEventListener('click', () => navigator.clipboard.writeText(n.chave).then(() => avisar('Chave copiada.')));
     $('#nf-pdf', m).addEventListener('click', (e) => {
-      const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = 'Buscando na Receita...';
+      const b = e.currentTarget; const t = b.textContent; b.disabled = true; b.textContent = 'Gerando...';
       baixarDanfse(n).catch((err) => avisar(err.message, 'erro', 8000)).finally(() => { b.disabled = false; b.textContent = t; });
     });
   });

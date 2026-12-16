@@ -83,6 +83,8 @@ const PADRAO_NFSE = {
   serie: 1,               // faixa de série de sistema próprio (a 70000 é do emissor do portal)
   proximo: { '1': 1, '2': 1 },
   aliqSN: 3.73,           // alíquota do Simples Nacional do mês (Anexo IX) — muda todo mês
+  // Totais aproximados dos tributos (Lei 12.741/2012), os mesmos das notas feitas no portal.
+  pTot: { fed: 13.45, est: 0, mun: 4.78 },
   cTribNac: '071301',
   cNBS: '118032100',
   descricao: 'Dedetização, desinfecção, desinsetização, imunização, higienização, desratização, pulverização e congêneres.',
@@ -204,7 +206,7 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
       prest: { cnpj: cfg.cnpj, im: comIM ? cfg.im : '', fone: cfg.fone, email: cfg.email, cMun: cfg.cMun },
       toma,
       serv: { cLocPrest: loc?.cMun || cfg.cMun, cTribNac: cfg.cTribNac, descricao, cNBS: cfg.cNBS, infoCompl: cfg.infoCompl },
-      valor, aliqSN: cfg.aliqSN,
+      valor, aliqSN: cfg.aliqSN, pTot: cfg.pTot,
     });
     const { key, cert } = await certificadoPem();
     const xml = assinarDPS(dps, key, cert, forge, 'sha1');
@@ -291,6 +293,10 @@ Deno.serve(async (req) => {
         const a = Number(String(n.aliqSN).replace(',', '.'));
         if (!(a >= 0 && a <= 33)) return resposta({ erro: 'Alíquota do Simples inválida.' }, 400);
         novo.aliqSN = a;
+      }
+      if (n.pTot && typeof n.pTot === 'object') {
+        const pc = (v: unknown) => Math.max(0, Math.min(99.99, Number(String(v ?? 0).replace(',', '.')) || 0));
+        novo.pTot = { fed: pc(n.pTot.fed), est: pc(n.pTot.est), mun: pc(n.pTot.mun) };
       }
       for (const k of ['descricao', 'infoCompl', 'email'] as const) if (typeof n[k] === 'string') novo[k] = n[k].trim().slice(0, 2000);
       if (n.proximo && typeof n.proximo === 'object') for (const a of ['1', '2']) if (Number(n.proximo[a]) >= 1) novo.proximo[a] = Math.floor(Number(n.proximo[a]));

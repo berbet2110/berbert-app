@@ -561,7 +561,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-16.3';
+const VERSAO_APP = '2026-12-16.4';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -3448,68 +3448,115 @@ async function baixarDanfse(n) {
     } catch { /* usa o DANFSe do sistema */ }
   }
   const { xml } = await DB.fiscal('nfse-xml', { chave: n.chave });
-  imprimir(danfseHTML(xml, n), { umaPagina: true });
+  imprimir(await danfseHTML(xml, n));
 }
 
-function danfseHTML(xml, n) {
+// Nome e UF do município pelo código IBGE (o XML da nota só traz o código do tomador).
+const cacheMunicipio = {};
+async function municipioIBGE(cod) {
+  if (!cod) return null;
+  if (!cacheMunicipio[cod]) {
+    cacheMunicipio[cod] = fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios/${cod}`)
+      .then((r) => r.json()).then((j) => (j && j.nome ? { nome: j.nome, uf: j.microrregiao?.mesorregiao?.UF?.sigla || j['regiao-imediata']?.['regiao-intermediaria']?.UF?.sigla || '' } : null))
+      .catch(() => null);
+  }
+  return cacheMunicipio[cod];
+}
+
+// DANFSe no mesmo modelo do oficial (DANFSe v2.0 do Emissor Nacional), montado com o XML autorizado.
+async function danfseHTML(xml, n) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const el = (raiz, nome) => (raiz ? raiz.getElementsByTagNameNS('*', nome)[0] : null);
   const tx = (raiz, nome) => { const e = el(raiz, nome); return e ? e.textContent.trim() : ''; };
-  const inf = el(doc, 'infNFSe'), emit = el(inf, 'emit'), dps = el(inf, 'infDPS');
+  const inf = el(doc, 'infNFSe'), emit = el(inf, 'emit'), dps = el(inf, 'infDPS'), prest = el(dps, 'prest');
   const toma = el(dps, 'toma'), serv = el(dps, 'serv'), val = el(inf, 'valores'), vDps = el(dps, 'valores');
-  const endE = el(emit, 'enderNac'), endT = el(toma, 'end');
-  const dh = (v) => (v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—');
-  const d = (v) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '—');
-  const fmtCep = (c) => (c ? c.replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2-$3') : '');
-  const fmtFone = (f) => (f ? f.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : '');
-  const docT = tx(toma, 'CNPJ') || tx(toma, 'CPF');
-  const teste = tx(dps, 'tpAmb') === '2';
-  const chave = n.chave;
-  const campo = (rot, v, cls = '') => `<div class="dn-c ${cls}"><span>${rot}</span><b>${v || '-'}</b></div>`;
-  const vServ = num(tx(vDps, 'vServ')), vLiq = num(tx(val, 'vLiq')) || vServ;
-  const regSN = { 1: 'Não optante', 2: 'Optante - MEI', 3: 'Optante - Microempresa ou Empresa de Pequeno Porte (ME/EPP)' }[tx(dps, 'opSimpNac')] || '-';
-  return `<div class="doc danfse">
-    ${teste ? '<div class="dn-teste">NOTA DE TESTE — SEM VALOR FISCAL</div>' : ''}
-    <div class="dn-topo">
-      <div><b class="dn-tit">DANFSe</b><br>Documento Auxiliar da NFS-e</div>
-      <div class="dn-mun">Município: <b>${esc(tx(inf, 'xLocEmi'))}</b><br><small>Ambiente: ${teste ? 'Produção restrita (testes)' : 'Produção'}</small></div>
-      <div class="dn-qr">${PIX.qrSvg('https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=' + chave, 78)}</div>
+  const endE = el(emit, 'enderNac'), endT = el(toma, 'end'), tribMun = el(vDps, 'tribMun'), tribFed = el(vDps, 'tribFed');
+  const pTot = el(vDps, 'pTotTrib');
+  const traco = (v) => (v === undefined || v === null || v === '' ? '-' : v);
+  const dh = (v) => { if (!v) return '-'; const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : v; };
+  const dt = (v) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '-');
+  const cep = (c) => (c ? c.replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2-$3') : '');
+  const fone = (f) => (f ? f.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : '');
+  const rs = (v) => (v === '' ? '-' : moeda(num(v)));
+  const pct = (v) => num(v).toFixed(2).replace('.', ',');
+  const chave = n.chave || (tx(inf, 'Id') || inf.getAttribute('Id') || '').replace(/^NFS/, '');
+  const cMunT = tx(endT, 'cMun'), cLocPrest = tx(serv, 'cLocPrestacao'), cMunE = tx(endE, 'cMun') || tx(dps, 'cLocEmi'), cIncid = tx(inf, 'cLocIncid');
+  const [mT, mP, mE, mI] = await Promise.all([municipioIBGE(cMunT), municipioIBGE(cLocPrest), municipioIBGE(cMunE), municipioIBGE(cIncid)]);
+  const munUF = (m, nomeXml, uf) => `${(m && m.nome) || nomeXml || '-'} / ${(m && m.uf) || uf || '-'}`;
+  const docT = tx(toma, 'CNPJ') || tx(toma, 'CPF') || tx(toma, 'NIF');
+  const simples = { 1: 'Não Optante', 2: 'Optante - Microempreendedor Individual (MEI)', 3: 'Optante - Microempresa ou Empresa de Pequeno Porte (ME/EPP)' }[tx(prest, 'opSimpNac')] || '-';
+  const regSN = { 1: 'Regime de apuração dos tributos federais e municipal pelo Simples Nacional', 2: 'Regime de apuração dos tributos federais pelo SN e o ISSQN pela NFS-e conforme respectiva legislação municipal do tributo', 3: 'Regime de apuração dos tributos federais e municipal pela NFS-e conforme respectivas legislações federal e municipal de cada tributo' }[tx(prest, 'regApTribSN')] || '-';
+  const tribISS = { 1: 'Operação Tributável', 2: 'Imunidade', 3: 'Exportação de serviço', 4: 'Não Incidência' }[tx(tribMun, 'tribISSQN')] || '-';
+  const retISS = { 1: 'Não Retido', 2: 'Retido pelo Tomador', 3: 'Retido pelo Intermediário' }[tx(tribMun, 'tpRetISSQN')] || '-';
+  const cTrib = tx(serv, 'cTribNac').replace(/^(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3');
+  const cNbs = tx(serv, 'cNBS').replace(/^(\d)(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3.$4');
+  const vServ = tx(vDps, 'vServ'), vLiq = tx(val, 'vLiq') || vServ;
+  const f = (rot, v, cls = '') => `<div class="dn-f ${cls}"><b>${rot}</b><span>${v}</span></div>`;
+  const tit = (t) => `<div class="dn-tit">${t}</div>`;
+  const infos = [tx(serv, 'xInfComp'), tx(inf, 'xOutInf'),
+    pTot ? `Totais Aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: ${pct(tx(pTot, 'pTotTribFed'))} %; Estaduais: ${pct(tx(pTot, 'pTotTribEst'))} %; Municipais: ${pct(tx(pTot, 'pTotTribMun'))} %;` : '']
+    .filter(Boolean).map(esc).join('<br>');
+  return `<style>@page { size: A4; margin: 4mm; }</style>
+  <div class="danfse"><div class="dn-folha">
+    <div class="dn-cab">
+      <img src="img/nfse-logo.png" alt="NFS-e" class="dn-logo">
+      <div class="dn-cab-meio"><b>DANFSe v2.0</b><b>Documento Auxiliar da NFS-e</b></div>
+      <div class="dn-cab-dir"><span class="dn-mun">Município: ${esc(tx(inf, 'xLocEmi') || (mE && mE.nome) || '')} - ${esc((mE && mE.uf) || tx(endE, 'UF'))}</span>
+        <small>Ambiente Gerador: ${esc(traco(tx(inf, 'ambGer')))}</small><small>Tipo de Ambiente: ${esc(traco(tx(dps, 'tpAmb')))}</small></div>
     </div>
-    <div class="dn-bloco">${campo('Chave de acesso da NFS-e', `<span class="dn-chave">${esc(chave)}</span>`, 'dn-l3')}</div>
-    <div class="dn-bloco">
-      ${campo('Número da NFS-e', esc(tx(inf, 'nNFSe')))}${campo('Competência', d(tx(dps, 'dCompet')))}${campo('Data e hora da emissão', dh(tx(inf, 'dhProc')))}
-      ${campo('Número da DPS', esc(tx(dps, 'nDPS')))}${campo('Série da DPS', esc(tx(dps, 'serie')))}${campo('Emissão da DPS', dh(tx(dps, 'dhEmi')))}
+    <div class="dn-sec dn-ident">
+      <div class="dn-ident-campos">
+        ${f('CHAVE DE ACESSO DA NFS-e', esc(chave), 'dn-g dn-l3')}
+        ${f('NÚMERO DA NFS-e', esc(traco(tx(inf, 'nNFSe'))), 'dn-g')}${f('COMPETÊNCIA DA NFS-e', dt(tx(dps, 'dCompet')), 'dn-g')}${f('DATA E HORA DA EMISSÃO DA NFS-e', dh(tx(inf, 'dhProc')), 'dn-g')}
+        ${f('NÚMERO DA DPS', esc(traco(tx(dps, 'nDPS'))), 'dn-g')}${f('SÉRIE DA DPS', esc(traco(tx(dps, 'serie'))), 'dn-g')}${f('DATA E HORA DA EMISSÃO DA DPS', dh(tx(dps, 'dhEmi')), 'dn-g')}
+        ${f('EMITENTE DA NFS-e', { 1: 'Prestador', 2: 'Tomador', 3: 'Intermediário' }[tx(dps, 'tpEmit')] || '-', 'dn-g dn-cinza')}${f('SITUAÇÃO DA NFS-e', 'NFS-e Gerada', 'dn-g')}${f('FINALIDADE', tx(dps, 'finNFSe') === '0' || !tx(dps, 'finNFSe') ? 'NFS-e regular' : '-', 'dn-g')}
+      </div>
+      <div class="dn-qr">${PIX.qrSvg('https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=' + chave, 82)}
+        <span>A autenticidade desta NFS-e pode ser verificada pela leitura deste código QR ou pela consulta da chave de acesso no portal nacional da NFS-e</span></div>
     </div>
-    <h4>Prestador / fornecedor</h4>
-    <div class="dn-bloco">
-      ${campo('CNPJ', esc(fmtDocNf(tx(emit, 'CNPJ'))))}${campo('Inscrição municipal', esc(tx(emit, 'IM')))}${campo('Telefone', esc(fmtFone(tx(emit, 'fone'))))}
-      ${campo('Nome / nome empresarial', esc(tx(emit, 'xNome')), 'dn-l2')}${campo('E-mail', esc(tx(emit, 'email')))}
-      ${campo('Endereço', esc([tx(endE, 'xLgr'), tx(endE, 'nro'), tx(endE, 'xBairro')].filter(Boolean).join(', ')), 'dn-l2')}${campo('Município / UF · CEP', esc(`${tx(inf, 'xLocEmi')} / ${tx(endE, 'UF')} · ${fmtCep(tx(endE, 'CEP'))}`))}
-      ${campo('Simples Nacional', esc(regSN), 'dn-l3')}
+    <div class="dn-sec dn-4">
+      ${tit('PRESTADOR / FORNECEDOR')}${f('CNPJ / CPF / NIF', esc(fmtDocNf(tx(emit, 'CNPJ') || tx(emit, 'CPF')) || '-'))}${f('Indicador Municipal (Inscrição)', esc(traco(tx(emit, 'IM'))))}${f('Telefone', esc(traco(fone(tx(emit, 'fone')))))}
+      ${f('Nome / Nome Empresarial', esc(traco(tx(emit, 'xNome'))), 'dn-l2')}${f('Município / Sigla UF', esc(munUF(mE, tx(inf, 'xLocEmi'), tx(endE, 'UF'))))}${f('Código IBGE / CEP', esc(`${traco(cMunE)} / ${traco(cep(tx(endE, 'CEP')))}`))}
+      ${f('Endereço', esc([tx(endE, 'xLgr'), tx(endE, 'nro'), tx(endE, 'xCpl'), tx(endE, 'xBairro')].filter(Boolean).join(', ') || '-'), 'dn-l2')}${f('E-mail', esc(traco(tx(emit, 'email'))), 'dn-l2')}
+      ${f('Simples Nacional na Data de Competência', esc(simples), 'dn-corta')}${f('Regime de Apuração Tributária pelo SN', esc(regSN), 'dn-l3')}
     </div>
-    <h4>Tomador / adquirente</h4>
-    <div class="dn-bloco">${toma ? `
-      ${campo('CPF / CNPJ', esc(fmtDocNf(docT)))}${campo('Nome / nome empresarial', esc(tx(toma, 'xNome')), 'dn-l2')}
-      ${campo('Endereço', esc([tx(endT, 'xLgr'), tx(endT, 'nro'), tx(endT, 'xCpl'), tx(endT, 'xBairro')].filter(Boolean).join(', ')), 'dn-l2')}${campo('Cód. IBGE · CEP', esc([tx(endT, 'cMun'), fmtCep(tx(endT, 'CEP'))].filter(Boolean).join(' · ')))}
-      ${campo('Telefone', esc(fmtFone(tx(toma, 'fone'))))}${campo('E-mail', esc(tx(toma, 'email')), 'dn-l2')}` : campo('Tomador', 'NÃO IDENTIFICADO NA NFS-e', 'dn-l3')}
+    <div class="dn-sec dn-4">
+      ${toma ? `${tit('TOMADOR / ADQUIRENTE')}${f('CNPJ / CPF / NIF', esc(fmtDocNf(docT) || docT || '-'))}${f('Indicador Municipal (Inscrição)', esc(traco(tx(toma, 'IM'))))}${f('Telefone', esc(traco(fone(tx(toma, 'fone')))))}
+      ${f('Nome / Nome Empresarial', esc(traco(tx(toma, 'xNome'))), 'dn-l2')}${f('Município / Sigla UF', esc(cMunT ? munUF(mT) : '-'))}${f('Código IBGE / CEP', esc(`${traco(cMunT)} / ${traco(cep(tx(endT, 'CEP')))}`))}
+      ${f('Endereço', esc([tx(endT, 'xLgr'), tx(endT, 'nro'), tx(endT, 'xCpl'), tx(endT, 'xBairro')].filter(Boolean).join(', ') || '-'), 'dn-l2')}${f('E-mail', esc(traco(tx(toma, 'email'))), 'dn-l2')}`
+      : `${tit('TOMADOR / ADQUIRENTE')}<div class="dn-f dn-l3 dn-centro"><span>TOMADOR NÃO IDENTIFICADO NA NFS-e</span></div>`}
     </div>
-    <h4>Serviço prestado</h4>
-    <div class="dn-bloco">
-      ${campo('Código de tributação nacional', esc(tx(serv, 'cTribNac').replace(/^(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3')))}${campo('Código NBS', esc(tx(serv, 'cNBS').replace(/^(\d)(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3.$4')))}${campo('Local da prestação', esc(tx(inf, 'xLocPrestacao')))}
-      ${campo('Atividade', esc(tx(inf, 'xTribNac')), 'dn-l3')}
-      ${campo('Descrição do serviço', esc(tx(serv, 'xDescServ')), 'dn-l3')}
+    <div class="dn-linha">${tx(dps, 'indDest') === '1' ? 'O DESTINATÁRIO NÃO É O PRÓPRIO TOMADOR/ADQUIRENTE DA OPERAÇÃO' : 'O DESTINATÁRIO É O PRÓPRIO TOMADOR/ADQUIRENTE DA OPERAÇÃO'}</div>
+    <div class="dn-linha">${el(dps, 'interm') ? 'INTERMEDIÁRIO DA OPERAÇÃO IDENTIFICADO NA NFS-e' : 'INTERMEDIÁRIO DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e'}</div>
+    <div class="dn-sec dn-4">
+      ${tit('SERVIÇO PRESTADO')}${f('Código de Tributação Nacional/Municipal', esc(`${traco(cTrib)} / ${traco(tx(serv, 'cTribMun'))}`))}${f('Código da NBS', esc(traco(cNbs)))}${f('Local da Prestação / Sigla UF / País', esc(`${munUF(mP, tx(inf, 'xLocPrestacao'))} / -`))}
+      <div class="dn-f dn-l4"><span>${esc(tx(inf, 'xTribNac'))}</span></div>
+      ${f('Descrição do Serviço', esc(traco(tx(serv, 'xDescServ'))), 'dn-l4')}
     </div>
-    <h4>Tributação municipal (ISSQN)</h4>
-    <div class="dn-bloco">
-      ${campo('Tributação do ISSQN', 'Operação tributável')}${campo('Município de incidência', esc(tx(inf, 'xLocIncid')))}${campo('Retenção do ISSQN', tx(dps, 'tpRetISSQN') === '1' ? 'Não retido' : 'Retido')}
-      ${campo('Regime', 'Apuração dos tributos federais e municipal pelo Simples Nacional', 'dn-l3')}
+    <div class="dn-sec dn-4">
+      ${tit('TRIBUTAÇÃO MUNICIPAL (ISSQN)')}${f('Tipo de Tributação do ISSQN', esc(tribISS))}${f('Município / Sigla UF / País de Incidência do ISSQN', esc(`${munUF(mI, tx(inf, 'xLocIncid'))} / -`), 'dn-l2')}
+      ${f('BC ISSQN', rs(tx(val, 'vBC')))}${f('Alíquota Aplicada', tx(val, 'pAliqAplic') ? pct(tx(val, 'pAliqAplic')) + '%' : '-')}${f('Retenção do ISSQN', esc(retISS))}${f('ISSQN Apurado', rs(tx(val, 'vISSQN')))}
     </div>
-    <div class="dn-bloco dn-total">
-      ${campo('Valor do serviço', moeda(vServ))}${campo('Retenções', moeda(num(tx(val, 'vTotalRet'))))}${campo('Valor líquido da NFS-e', moeda(vLiq), 'dn-destaque')}
+    <div class="dn-sec dn-4">
+      ${tit('TRIBUTAÇÃO FEDERAL (EXCETO CBS)')}${f('IRRF', rs(tx(tribFed, 'vRetIRRF')))}${f('Contribuição Previdenciária - Retida', rs(tx(tribFed, 'vRetCP')))}${f('Contribuições Sociais - Retidas', rs(tx(tribFed, 'vRetCSLL')))}
+      ${f('PIS - Débito Apuração Própria', rs(tx(tribFed, 'vPis')))}${f('COFINS - Débito Apuração Própria', rs(tx(tribFed, 'vCofins')))}${f('Descrição Contrib. Sociais - Retidas', '-', 'dn-l2')}
     </div>
-    ${tx(serv, 'xInfComp') ? `<h4>Informações complementares</h4><div class="dn-bloco">${campo('', esc(tx(serv, 'xInfComp')), 'dn-l3')}</div>` : ''}
-    <p class="dn-rodape">A autenticidade desta NFS-e pode ser verificada pela leitura do QR Code ou pela consulta da chave de acesso no portal nacional da NFS-e (nfse.gov.br). Documento gerado pelo sistema a partir do XML autorizado.</p>
-  </div>`;
+    <div class="dn-sec dn-4">
+      ${tit('TRIBUTAÇÃO IBS / CBS')}${f('CST / cClassTrib', '- / -')}${f('Indicador de Operação / Código IBGE Incidência / Município Incidência / Sigla UF', '- / - / - / -', 'dn-l2')}
+      ${f('Exclusões e Reduções da Base de Cálculo', 'R$ 0,00')}${f('Base de Cálculo Após Exclusões e Reduções', '-')}${f('Red. Alíquota IBS / Red. Alíquota CBS', '- / - / -')}${f('Alíquota - IBS UF / IBS Mun', '- / -')}
+      ${f('Alíq. Efetiva Municipal - IBS', '-')}${f('Valor Apurado Municipal - IBS', '-')}${f('Alíq. Efetiva Estadual - IBS', '-')}${f('Valor Apurado Estadual - IBS', '-')}
+      ${f('Valor Total Apurado - IBS', '-')}${f('Alíquota - CBS', '-')}${f('Alíquota Efetiva - CBS', '-')}${f('Valor Total Apurado - CBS', '-')}
+    </div>
+    <div class="dn-sec dn-4">
+      ${tit('VALOR TOTAL DA NFS-e')}${f('VALOR DA OPERAÇÃO / SERVIÇO', rs(vServ))}${f('Desconto Incondicionado', rs(tx(vDps, 'vDescIncond')))}${f('Desconto Condicionado', rs(tx(vDps, 'vDescCond')))}
+      ${f('Total das Retenções (ISSQN / Federais)', rs(tx(val, 'vTotalRet')))}${f('VALOR LÍQUIDO DA NFS-e', rs(vLiq))}${f('Total do IBS/CBS', 'R$ 0,00')}${f('VALOR LÍQUIDO DA NFS-e + IBS/CBS', 'R$ 0,00', 'dn-cinza')}
+    </div>
+    <div class="dn-sec dn-info"><b class="dn-info-tit">INFORMAÇÕES COMPLEMENTARES</b><p>${infos || '-'}</p></div>
+    <div class="dn-canhoto">
+      <div><b>DATA CIENTIFICAÇÃO:</b></div><div><b>IDENTIFICAÇÃO E ASSINATURA</b></div>
+      <div><b>N° NFS-e / CHAVE NFS-e</b><span>${esc(tx(inf, 'nNFSe'))} / ${esc(chave)}</span></div>
+    </div>
+  </div></div>`;
 }
 
 // ---------- Aba Notas fiscais ----------

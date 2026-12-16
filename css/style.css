@@ -700,22 +700,38 @@ td.num, th.num { text-align: right; }
 tr[data-nota] { cursor: pointer; }
 tr[data-nota]:hover td { background: rgba(143, 188, 36, .07); }
 td small.suave, span.suave { color: var(--suave); }
-/* DANFSe gerado pelo sistema */
-.danfse { font-size: 11px; max-width: 780px; }
-.danfse .dn-teste { text-align: center; font-weight: 800; color: #b00; border: 2px solid #b00; padding: 4px; margin-bottom: 8px; letter-spacing: .5px; }
-.danfse .dn-topo { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 12px; align-items: center; border: 1px solid #000; padding: 8px 10px; }
-.danfse .dn-tit { font-size: 18px; }
-.danfse .dn-mun { text-align: center; font-size: 12px; }
-.danfse .dn-qr svg { display: block; }
-.danfse h4 { margin: 8px 0 0; padding: 3px 8px; background: #e9ece6; border: 1px solid #000; border-bottom: 0; font-size: 11px; text-transform: uppercase; }
-.danfse .dn-bloco { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #000; border-top-width: 1px; }
-.danfse .dn-bloco + .dn-bloco { border-top: 0; }
-.danfse .dn-c { padding: 4px 8px; border-right: 1px solid #ccc; border-bottom: 1px solid #ccc; min-width: 0; }
-.danfse .dn-c span { display: block; font-size: 9px; color: #444; text-transform: uppercase; }
-.danfse .dn-c b { font-weight: 600; word-break: break-word; }
+/* DANFSe gerado pelo sistema — mesmo modelo do DANFSe v2.0 oficial */
+.danfse { font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 7.4pt; line-height: 1.18; }
+.danfse .dn-folha { position: relative; width: 200mm; height: 287mm; border: 1px solid #000; box-sizing: border-box; margin: 0 auto; }
+.danfse .dn-cab { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; background: #f2f2f2; padding: 2.5mm 3mm; border-bottom: 1px solid #000; }
+.danfse .dn-logo { height: 9.5mm; width: auto; }
+.danfse .dn-cab-meio { text-align: center; display: flex; flex-direction: column; font-size: 9.6pt; }
+.danfse .dn-cab-dir { display: flex; flex-direction: column; padding-left: 8mm; }
+.danfse .dn-mun { font-size: 9.4pt; }
+.danfse .dn-cab-dir small { font-size: 6.4pt; }
+.danfse .dn-sec { border-bottom: 1px solid #000; }
+.danfse .dn-ident { display: grid; grid-template-columns: 1fr 47mm; }
+.danfse .dn-ident .dn-g b { white-space: nowrap; }
+.danfse .dn-ident-campos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.danfse .dn-qr { display: flex; flex-direction: column; align-items: center; padding: 1.5mm 2mm; font-size: 6.3pt; }
+.danfse .dn-qr svg { width: 15mm; height: 15mm; display: block; margin-bottom: 1mm; }
+.danfse .dn-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.danfse .dn-f { padding: .5mm 1.5mm .7mm; min-width: 0; }
+.danfse .dn-f b { display: block; font-size: 6.3pt; font-weight: 700; }
+.danfse .dn-f span { display: block; font-size: 7.4pt; word-break: break-word; }
+.danfse .dn-g b { font-size: 7.4pt; }
 .danfse .dn-l2 { grid-column: span 2; }
 .danfse .dn-l3 { grid-column: span 3; }
-.danfse .dn-chave { font-family: monospace; font-size: 12px; letter-spacing: .5px; }
-.danfse .dn-total { margin-top: 8px; }
-.danfse .dn-destaque b { font-size: 14px; }
-.danfse .dn-rodape { font-size: 9px; color: #444; margin-top: 8px; }
+.danfse .dn-l4 { grid-column: span 4; }
+.danfse .dn-cinza { background: #f2f2f2; }
+.danfse .dn-corta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.danfse .dn-tit { background: #f2f2f2; font-weight: 700; font-size: 7pt; padding: .6mm 1.2mm; white-space: nowrap; overflow: visible; }
+.danfse .dn-centro { text-align: center; }
+.danfse .dn-linha { text-align: center; border-bottom: 1px solid #000; font-size: 7.4pt; padding: .1mm 0; }
+.danfse .dn-info { border-bottom: 0; padding: .8mm 1.5mm; }
+.danfse .dn-info-tit { font-size: 8pt; }
+.danfse .dn-info p { margin: 2mm 0 0; font-size: 7.4pt; }
+.danfse .dn-canhoto { position: absolute; left: 1.5mm; right: 1.5mm; bottom: 7mm; display: grid; grid-template-columns: 1fr 1fr 2fr; border: 1px solid #000; }
+.danfse .dn-canhoto > div { padding: 1mm 1.5mm 2.5mm; border-right: 1px solid #000; font-size: 6.3pt; }
+.danfse .dn-canhoto > div:last-child { border-right: 0; }
+.danfse .dn-canhoto span { display: block; font-size: 7.4pt; }

@@ -41,7 +41,9 @@ export function montarDPS(d: any) {
       grupo('vServPrest', tag('vServ', Number(d.valor).toFixed(2))) +
       grupo('trib',
         grupo('tribMun', tag('tribISSQN', 1) + tag('tpRetISSQN', 1)) +
-        grupo('totTrib', tag('pTotTribSN', Number(d.aliqSN).toFixed(2))))) +
+        grupo('totTrib', d.pTot
+          ? grupo('pTotTrib', tag('pTotTribFed', Number(d.pTot.fed).toFixed(2)) + tag('pTotTribEst', Number(d.pTot.est).toFixed(2)) + tag('pTotTribMun', Number(d.pTot.mun).toFixed(2)))
+          : tag('pTotTribSN', Number(d.aliqSN).toFixed(2))))) +
     `</infDPS>`;
   return { id, inf };
 }

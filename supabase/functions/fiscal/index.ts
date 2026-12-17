@@ -255,7 +255,7 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
 const PADRAO_NFE = {
   ambiente: 2,            // 2 = homologação (sem valor fiscal); 1 = produção
   serie: 1,
-  proximo: { '1': 351, '2': 1 },   // a produção continua a numeração do sistema anterior (Lira)
+  proximo: { '1': 351, '2': 50001 }, // produção continua a numeração do Lira; homologação começa alto (os baixos já foram usados em testes antigos)
   natOp: 'VENDA DE MERCADORIA',
   csosn: '102',           // Simples Nacional sem permissão de crédito (como no sistema anterior)
   tPag: '01',
@@ -330,7 +330,8 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
   const { key, cert } = await certificadoPem();
 
   let numero = Number(cfg.proximo[amb]) || 1;
-  for (let tentativa = 0; tentativa < 3; tentativa++) {
+  let ultimoMotivo = '';
+  for (let tentativa = 0; tentativa < 8; tentativa++) {
     const dhEmi = agoraBrasilia();
     const cNF = String(Math.floor(10000000 + Math.random() * 89999999));
     const n = montarNFe({
@@ -346,7 +347,13 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
     const cStat = prot ? pegar(prot, 'cStat') : cLote;
     const xMotivo = prot ? pegar(prot, 'xMotivo') : pegar(resp, 'xMotivo');
     // Número já usado (duplicidade): pula para o próximo e tenta de novo.
-    if (['204', '539'].includes(cStat)) { numero++; continue; }
+    if (['204', '539'].includes(cStat)) {
+      ultimoMotivo = `${cStat}: ${xMotivo}`;
+      numero++;
+      cfg.proximo[amb] = numero;      // guarda o avanço, para a próxima tentativa não repetir os mesmos números
+      await gravarConfigNfe(cfg);
+      continue;
+    }
     if (cStat !== '100') throw new Error(`A SEFAZ recusou a nota. ${cStat}: ${xMotivo || resp.slice(0, 300)}`);
     const nProt = pegar(prot, 'nProt');
     const protOk = /<protNFe[^>]*xmlns=/.test(prot) ? prot : prot.replace(/^<protNFe/, `<protNFe xmlns="${NS_NFE}"`);
@@ -364,7 +371,7 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
     if (gravou.error) console.error('nota não gravada na tabela notas', gravou.error);
     return { nota: { id: n.chave, ...nota } };
   }
-  throw new Error('A SEFAZ diz que os próximos números já foram usados. Confira o "próximo número" em Configurações da nota.');
+  throw new Error(`A SEFAZ diz que os números até o ${numero - 1} já foram usados (${ultimoMotivo}). Ajuste o "próximo número" em Notas fiscais → Configurações da nota e tente de novo.`);
 }
 
 async function cancelarNfe(quem: { token: string }, corpo: Record<string, any>) {

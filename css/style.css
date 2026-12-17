@@ -793,3 +793,5 @@ td small.suave, span.suave { color: var(--suave); }
 .danfe .dnf-itens .dnf-desc { width: 55mm; }
 .danfe .dnf-adic .dnf-c { min-height: 30mm; }
 .danfe .dnf-marca { position: absolute; top: 120mm; left: 0; right: 0; text-align: center; font-size: 40pt; font-weight: 700; color: rgba(0, 0, 0, .13); transform: rotate(-25deg); pointer-events: none; }
+.form label.chk { flex-direction: row; align-items: center; gap: 8px; display: flex; }
+.form label.chk input { width: auto; }

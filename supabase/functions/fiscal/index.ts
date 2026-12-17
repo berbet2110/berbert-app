@@ -275,7 +275,7 @@ const TPAG = new Set(['01', '02', '03', '04', '05', '10', '11', '12', '13', '15'
 async function lerConfigNfe() {
   const { data } = await admin.from('config').select('valor').eq('chave', 'nfe').maybeSingle();
   const v = data?.valor || {};
-  return { ...PADRAO_NFE, ...v, proximo: { ...PADRAO_NFE.proximo, ...(v.proximo || {}) }, emit: { ...PADRAO_NFE.emit, ...(v.emit || {}) } };
+  return { ...PADRAO_NFE, ...v, proximo: { ...PADRAO_NFE.proximo, ...(v.proximo || {}) }, emit: { ...PADRAO_NFE.emit, ...(v.emit || {}) }, respTec: { ...PADRAO_NFE.respTec, ...(v.respTec || {}) } };
 }
 async function gravarConfigNfe(cfg: Record<string, unknown>) {
   const r = await admin.from('config').upsert({ chave: 'nfe', valor: cfg });
@@ -334,6 +334,12 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
   // O grupo do responsável técnico só vai se a SEFAZ exigir (972): o CNPJ informado precisa estar
   // credenciado na SEFAZ-PR como desenvolvedor, senão ela recusa (974).
   let comRespTec = !!cfg.enviarRespTec;
+  // CSRT (código de segurança do responsável técnico, dado pela SEFAZ no credenciamento): fica cifrado.
+  const { data: segCsrt } = await admin.from('fiscal_segredos').select('valor').eq('chave', 'csrt').maybeSingle();
+  const csrt = segCsrt?.valor ? await decifrar(segCsrt.valor) : '';
+  const respTec = { ...cfg.respTec, ...(csrt && cfg.respTec?.idCSRT ? {
+    hashCSRT: (ch: string) => { const h = forge.md.sha1.create(); h.update(csrt + ch, 'utf8'); return forge.util.encode64(h.digest().getBytes()); },
+  } : {}) };
   for (let tentativa = 0; tentativa < 8; tentativa++) {
     const dhEmi = agoraBrasilia();
     const cNF = String(Math.floor(10000000 + Math.random() * 89999999));
@@ -341,7 +347,7 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
       amb: Number(amb), dhEmi, serie: cfg.serie, nNF: numero, cNF, natOp: cfg.natOp, csosn: cfg.csosn, emit: cfg.emit,
       dest: { doc, nome: cli.nome, ie, lgr: cli.logradouro || cli.endereco || loc.rua, nro: cli.numero, cpl: cli.complemento,
         bairro: cli.bairro || loc.bairro, cMun: loc.cMun, xMun: mun.nome || String(cli.cidade || '').split(/[\/-]/)[0], uf: mun.uf || 'PR', cep: loc.cep, fone: cli.telefone, email: cli.email },
-      itens, pag: { tPag, indPag: 0 }, infCpl, respTec: comRespTec ? cfg.respTec : null,
+      itens, pag: { tPag, indPag: 0 }, infCpl, respTec: comRespTec ? respTec : null,
     });
     const nfe = assinarNFe(n, key, cert, forge);
     const resp = await soapSefaz(quem.token, SEFAZ_PR[amb].aut, envelopeAutorizacao(nfe, String(Date.now()).slice(-15)));
@@ -358,7 +364,7 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
       continue;
     }
     if (cStat === '972' && !comRespTec) { comRespTec = true; continue; }
-    if (cStat === '974') throw new Error('A SEFAZ-PR pede o responsável técnico credenciado (974). O CNPJ da empresa precisa ser cadastrado como desenvolvedor no portal da Receita do Paraná.');
+    if (['974', '975', '976', '977', '978'].includes(cStat)) throw new Error(`A SEFAZ-PR recusou o responsável técnico (${cStat}: ${xMotivo}). Confira em Notas fiscais → Configurações da nota → Responsável técnico (CNPJ credenciado, ID e código CSRT).`);
     if (cStat !== '100') throw new Error(`A SEFAZ recusou a nota. ${cStat}: ${xMotivo || resp.slice(0, 300)}`);
     const nProt = pegar(prot, 'nProt');
     const protOk = /<protNFe[^>]*xmlns=/.test(prot) ? prot : prot.replace(/^<protNFe/, `<protNFe xmlns="${NS_NFE}"`);
@@ -478,6 +484,17 @@ Deno.serve(async (req) => {
       if (typeof n.infCpl === 'string') novo.infCpl = n.infCpl.trim().slice(0, 2000);
       if (typeof n.natOp === 'string' && n.natOp.trim()) novo.natOp = n.natOp.trim().slice(0, 60);
       if (n.tPag && TPAG.has(String(n.tPag))) novo.tPag = String(n.tPag);
+      if (n.respTec && typeof n.respTec === 'object') {
+        const r = n.respTec;
+        novo.respTec = { cnpj: digitos(r.cnpj).slice(0, 14), contato: String(r.contato || '').trim().slice(0, 60),
+          email: String(r.email || '').trim().slice(0, 60), fone: digitos(r.fone).slice(0, 14), idCSRT: digitos(r.idCSRT).slice(0, 2) };
+        novo.enviarRespTec = !!n.enviarRespTec;
+      }
+      if (typeof n.csrt === 'string' && n.csrt.trim()) {
+        const seg = await admin.from('fiscal_segredos').upsert({ chave: 'csrt', valor: await cifrar(n.csrt.trim()), atualizado_em: new Date().toISOString() });
+        if (seg.error) throw seg.error;
+        novo.temCSRT = true;
+      }
       await gravarConfigNfe(novo);
       return resposta({ config: novo });
     }

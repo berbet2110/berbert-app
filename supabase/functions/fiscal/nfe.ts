@@ -105,7 +105,8 @@ export function montarNFe(d: any) {
     grupo('ide', ide) + grupo('emit', emit) + dest + det +
     grupo('total', total) + grupo('transp', tag('modFrete', 9)) + grupo('pag', pag) +
     grupo('infAdic', tag('infCpl', corta(d.infCpl, 5000))) +
-    (r ? grupo('infRespTec', tag('CNPJ', so(r.cnpj)) + tag('xContato', corta(r.contato, 60)) + tag('email', corta(r.email, 60)) + tag('fone', so(r.fone))) : '') +
+    (r ? grupo('infRespTec', tag('CNPJ', so(r.cnpj)) + tag('xContato', corta(r.contato, 60)) + tag('email', corta(r.email, 60)) + tag('fone', so(r.fone)) +
+      (r.idCSRT && r.hashCSRT ? tag('idCSRT', String(r.idCSRT).padStart(2, '0')) + tag('hashCSRT', r.hashCSRT(chave)) : '')) : '') +
     `</infNFe>`;
   return { chave, inf, vNF: vProd };
 }

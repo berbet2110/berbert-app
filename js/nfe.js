@@ -38,6 +38,16 @@ async function painelNfe(caixa) {
         <label class="full">Natureza da operação<input name="natOp" value="${esc(c.natOp)}" ${adm ? '' : 'disabled'}></label>
         <label class="full">Informações complementares (saem em todas as notas de venda)<textarea name="infCpl" ${adm ? '' : 'disabled'}>${esc(c.infCpl)}</textarea></label>
         <p class="ajuda full" style="margin:0">A produção continua a numeração do sistema anterior (a próxima era a 351). O número avança sozinho a cada nota.</p>
+        <h4 class="full" style="margin:14px 0 0">Responsável técnico (exigido pela SEFAZ-PR)</h4>
+        <p class="ajuda full" style="margin:0">A SEFAZ-PR só aceita a nota se o CNPJ abaixo for o responsável técnico cadastrado para a empresa,
+          com o código de segurança (CSRT) que ela fornece no credenciamento. ${c.temCSRT ? '<span class="tag verde">CSRT guardado</span>' : '<span class="tag amarelo">CSRT ainda não informado</span>'}</p>
+        <label>CNPJ do responsável técnico<input name="rtCnpj" value="${esc(c.respTec?.cnpj || '')}" ${adm ? '' : 'disabled'}></label>
+        <label>Contato<input name="rtContato" value="${esc(c.respTec?.contato || '')}" ${adm ? '' : 'disabled'}></label>
+        <label>E-mail<input name="rtEmail" value="${esc(c.respTec?.email || '')}" ${adm ? '' : 'disabled'}></label>
+        <label>Telefone<input name="rtFone" value="${esc(c.respTec?.fone || '')}" ${adm ? '' : 'disabled'}></label>
+        <label>ID do CSRT (2 dígitos)<input name="rtId" maxlength="2" value="${esc(c.respTec?.idCSRT || '')}" ${adm ? '' : 'disabled'}></label>
+        <label>Código CSRT<input name="rtCsrt" type="password" autocomplete="off" placeholder="${c.temCSRT ? 'guardado — deixe em branco para manter' : 'cole aqui o código da SEFAZ'}" ${adm ? '' : 'disabled'}></label>
+        <label class="full chk"><input type="checkbox" name="rtEnviar" ${c.enviarRespTec ? 'checked' : ''} ${adm ? '' : 'disabled'}> Enviar o responsável técnico em todas as notas</label>
         ${adm ? '<div class="form-acoes"><button class="btn">Salvar</button></div>' : ''}
       </form>`;
     const form = $('#form-nfe', caixa);
@@ -49,7 +59,9 @@ async function painelNfe(caixa) {
         try {
           const r = await DB.fiscal('nfe-salvar-config', { config: {
             ambiente: form.ambiente.value, tPag: form.tPag.value, natOp: form.natOp.value, infCpl: form.infCpl.value,
-            proximo: { 1: form.prox1.value, 2: form.prox2.value } } });
+            proximo: { 1: form.prox1.value, 2: form.prox2.value },
+            respTec: { cnpj: form.rtCnpj.value, contato: form.rtContato.value, email: form.rtEmail.value, fone: form.rtFone.value, idCSRT: form.rtId.value },
+            enviarRespTec: form.rtEnviar.checked, csrt: form.rtCsrt.value } });
           avisar('Dados da nota de venda salvos.');
           desenhar(r.config);
         } catch (err) { desenhar(c, err.message); }

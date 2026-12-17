@@ -561,7 +561,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-16.5';
+const VERSAO_APP = '2026-12-17.1';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -2853,12 +2853,16 @@ const DEF_CADASTRO = {
   },
   produtos: {
     titulo: 'Produtos', singular: 'produto',
-    colunas: [['codigo', 'Cód.'], ['nome', 'Nome'], ['registro', 'Nº registro'], ['grupo', 'Grupo'], ['concentracao', 'Concentração'], ['antidoto', 'Antídoto e tratamento']],
-    campos: (x) => `${campo('Código', 'codigo', x.codigo)}${campo('Nome do produto *', 'nome', x.nome, 'text', 'required')}${campo('Nº registro (MS)', 'registro', x.registro)}
+    colunas: [['codigo', 'Cód.'], ['nome', 'Nome'], ['ncm', 'NCM'], ['preco', 'Preço', (v) => (v ? moeda(v) : '')], ['registro', 'Nº registro'], ['grupo', 'Grupo'], ['concentracao', 'Concentração']],
+    campos: (x) => `${campo('Código', 'codigo', x.codigo)}${campo('Nome do produto *', 'nome', x.nome, 'text', 'required')}
+      ${campo('NCM (nota de venda)', 'ncm', x.ncm, 'text', 'inputmode="numeric" maxlength="10" placeholder="8 dígitos, ex.: 38089119"')}
+      ${campo('Unidade', 'unidade', x.unidade || 'UN', 'text', 'maxlength="6"')}
+      <label>Preço de venda (R$)<input name="preco" inputmode="decimal" value="${x.preco ? esc(num(x.preco).toFixed(2).replace('.', ',')) : ''}"></label>
+      ${campo('Nº registro (MS)', 'registro', x.registro)}
       ${campo('Grupo químico', 'grupo', x.grupo)}${campo('Concentração', 'concentracao', x.concentracao)}
       ${campo('Diluente', 'diluente', x.diluente, 'text', 'placeholder="Água, bloco, outros..."')}${campo('Ação tóxica', 'acao', x.acao)}
       ${campo('Antídoto e tratamento', 'antidoto', x.antidoto, 'text', 'full')}`,
-    ler: (d) => d,
+    ler: (d) => ({ ...d, ncm: digitos(d.ncm), unidade: (d.unidade || 'UN').toUpperCase(), preco: d.preco ? num(d.preco) : '' }),
   },
 };
 let abaCadastro = 'servicos';

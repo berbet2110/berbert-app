@@ -209,7 +209,8 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
       valor, aliqSN: cfg.aliqSN, pTot: cfg.pTot,
     });
     const { key, cert } = await certificadoPem();
-    const xml = assinarDPS(dps, key, cert, forge, 'sha1');
+    // Produção ainda está no leiaute 1.01; o ambiente de testes já usa o 1.02 (o conteúdo da DPS é o mesmo).
+    const xml = assinarDPS(dps, key, cert, forge, 'sha1', cfg.versaoDPS || (amb === '1' ? '1.01' : '1.02'));
     const gz = new Uint8Array(await new Response(new Blob([xml]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
     let bin = ''; gz.forEach((b) => (bin += String.fromCharCode(b)));
     const r = await receita(quem.token, SEFIN[amb] + '/nfse', 'POST', JSON.stringify({ dpsXmlGZipB64: btoa(bin) }));

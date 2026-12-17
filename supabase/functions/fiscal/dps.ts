@@ -53,7 +53,7 @@ const NS_DS = 'http://www.w3.org/2000/09/xmldsig#';
 
 // Assinatura XMLDSig envelopada (C14N inclusivo). Como o XML é gerado aqui sem espaços, o
 // texto canônico do infDPS é ele mesmo com o namespace herdado do DPS.
-export function assinarDPS({ id, inf }: { id: string; inf: string }, keyPem: string, certPem: string, forge: any, alg = "sha1") {
+export function assinarDPS({ id, inf }: { id: string; inf: string }, keyPem: string, certPem: string, forge: any, alg = "sha1", versao = "1.02") {
   const canonInf = inf.replace(/^<infDPS /, `<infDPS xmlns="${NS_NFSE}" `);
   const md = () => (alg === 'sha256' ? forge.md.sha256.create() : forge.md.sha1.create());
   const h = md(); h.update(canonInf, 'utf8');
@@ -72,7 +72,7 @@ export function assinarDPS({ id, inf }: { id: string; inf: string }, keyPem: str
   const certB64 = certPem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
   const assinatura = `<Signature xmlns="${NS_DS}">${signedInfo('')}<SignatureValue>${sig}</SignatureValue>` +
     `<KeyInfo><X509Data><X509Certificate>${certB64}</X509Certificate></X509Data></KeyInfo></Signature>`;
-  return `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="${NS_NFSE}" versao="1.02">${inf}${assinatura}</DPS>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="${NS_NFSE}" versao="${versao}">${inf}${assinatura}</DPS>`;
 }
 
 // Data/hora de Brasília no formato AAAA-MM-DDThh:mm:ss-03:00 (um pouco no passado, a SEFIN recusa futuro).

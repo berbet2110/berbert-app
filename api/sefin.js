@@ -5,6 +5,9 @@
 // Só aceita quem tem login ativo no sistema (confere o token no Supabase) e só fala com os endereços
 // oficiais da NFS-e Nacional.
 const https = require('https');
+const tls = require('tls');
+// Confia nas raízes padrão e também nas da ICP-Brasil (usadas pelos servidores da SEFAZ).
+const CA = [...tls.rootCertificates, ...require('./_icp-brasil.js')];
 const SUPABASE = 'https://igqasilxiceywdvbkouk.supabase.co';
 
 const HOSTS = new Set([
@@ -33,7 +36,7 @@ function chamar({ url, metodo, corpo, cert, key, tipo }) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const req = https.request({
-      host: u.hostname, path: u.pathname + u.search, method: metodo || 'GET', cert, key,
+      host: u.hostname, path: u.pathname + u.search, method: metodo || 'GET', cert, key, ca: CA,
       headers: corpo ? { 'Content-Type': TIPOS[tipo] || TIPOS.json, 'Content-Length': Buffer.byteLength(corpo) } : {},
       timeout: 45000,
     }, (res) => {

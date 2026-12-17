@@ -331,6 +331,9 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
 
   let numero = Number(cfg.proximo[amb]) || 1;
   let ultimoMotivo = '';
+  // O grupo do responsável técnico só vai se a SEFAZ exigir (972): o CNPJ informado precisa estar
+  // credenciado na SEFAZ-PR como desenvolvedor, senão ela recusa (974).
+  let comRespTec = !!cfg.enviarRespTec;
   for (let tentativa = 0; tentativa < 8; tentativa++) {
     const dhEmi = agoraBrasilia();
     const cNF = String(Math.floor(10000000 + Math.random() * 89999999));
@@ -338,7 +341,7 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
       amb: Number(amb), dhEmi, serie: cfg.serie, nNF: numero, cNF, natOp: cfg.natOp, csosn: cfg.csosn, emit: cfg.emit,
       dest: { doc, nome: cli.nome, ie, lgr: cli.logradouro || cli.endereco || loc.rua, nro: cli.numero, cpl: cli.complemento,
         bairro: cli.bairro || loc.bairro, cMun: loc.cMun, xMun: mun.nome || String(cli.cidade || '').split(/[\/-]/)[0], uf: mun.uf || 'PR', cep: loc.cep, fone: cli.telefone, email: cli.email },
-      itens, pag: { tPag, indPag: 0 }, infCpl, respTec: cfg.respTec,
+      itens, pag: { tPag, indPag: 0 }, infCpl, respTec: comRespTec ? cfg.respTec : null,
     });
     const nfe = assinarNFe(n, key, cert, forge);
     const resp = await soapSefaz(quem.token, SEFAZ_PR[amb].aut, envelopeAutorizacao(nfe, String(Date.now()).slice(-15)));
@@ -354,6 +357,8 @@ async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
       await gravarConfigNfe(cfg);
       continue;
     }
+    if (cStat === '972' && !comRespTec) { comRespTec = true; continue; }
+    if (cStat === '974') throw new Error('A SEFAZ-PR pede o responsável técnico credenciado (974). O CNPJ da empresa precisa ser cadastrado como desenvolvedor no portal da Receita do Paraná.');
     if (cStat !== '100') throw new Error(`A SEFAZ recusou a nota. ${cStat}: ${xMotivo || resp.slice(0, 300)}`);
     const nProt = pegar(prot, 'nProt');
     const protOk = /<protNFe[^>]*xmlns=/.test(prot) ? prot : prot.replace(/^<protNFe/, `<protNFe xmlns="${NS_NFE}"`);

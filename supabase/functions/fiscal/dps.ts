@@ -15,6 +15,8 @@ const grupo = (nome: string, miolo: string) => (miolo ? `<${nome}>${miolo}</${no
 export function montarDPS(d: any) {
   const cnpj = so(d.prest.cnpj);
   const id = 'DPS' + d.prest.cMun + '2' + cnpj.padStart(14, '0') + String(d.serie).padStart(5, '0') + String(d.numero).padStart(15, '0');
+  // Leiaute 1.01 usado hoje na produção: ainda sem finNFSe e indDest (campos da reforma tributária).
+  const antigo = d.versao === '1.01';
   const t = d.toma || {};
   const docT = so(t.doc);
   const endT = t.cep && t.cMun
@@ -28,14 +30,16 @@ export function montarDPS(d: any) {
     `<infDPS Id="${id}">` +
     tag('tpAmb', d.amb) + tag('dhEmi', d.dhEmi) + tag('verAplic', 'SistemaBerbert1.0') +
     tag('serie', d.serie) + tag('nDPS', d.numero) + tag('dCompet', d.competencia) +
-    tag('tpEmit', 1) + tag('finNFSe', 0) + tag('cLocEmi', d.prest.cMun) +
+    tag('tpEmit', 1) + (antigo ? '' : tag('finNFSe', 0)) + tag('cLocEmi', d.prest.cMun) +
     grupo('prest', tag('CNPJ', cnpj) + tag('IM', d.prest.im) + tag('fone', so(d.prest.fone)) + tag('email', d.prest.email) +
       grupo('regTrib', tag('opSimpNac', 3) + tag('regApTribSN', 1) + tag('regEspTrib', 0))) +
     toma +
-    tag('indDest', 0) +
+    (antigo ? '' : tag('indDest', 0)) +
     grupo('serv',
       grupo('locPrest', tag('cLocPrestacao', d.serv.cLocPrest)) +
-      grupo('cServ', tag('cTribNac', so(d.serv.cTribNac)) + tag('cNBS', so(d.serv.cNBS)) + tag('xDescServ', d.serv.descricao)) +
+      grupo('cServ', tag('cTribNac', so(d.serv.cTribNac)) + (antigo
+        ? tag('xDescServ', d.serv.descricao) + tag('cNBS', so(d.serv.cNBS))
+        : tag('cNBS', so(d.serv.cNBS)) + tag('xDescServ', d.serv.descricao))) +
       infoCompl) +
     grupo('valores',
       grupo('vServPrest', tag('vServ', Number(d.valor).toFixed(2))) +

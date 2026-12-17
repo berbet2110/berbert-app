@@ -201,7 +201,9 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
   const numero = Number(cfg.proximo[amb]) || 1;
   const tentar = async (comIM: boolean) => {
     const dhEmi = agoraBrasilia();
-    const dps = montarDPS({
+    // Produção ainda está no leiaute 1.01 antigo (sem finNFSe/indDest); o ambiente de testes já usa o 1.02.
+    const versao = cfg.versaoDPS || (amb === '1' ? '1.01' : '1.02');
+    const dps = montarDPS({ versao,
       amb: Number(amb), dhEmi, serie: cfg.serie, numero, competencia: dhEmi.slice(0, 10),
       prest: { cnpj: cfg.cnpj, im: comIM ? cfg.im : '', fone: cfg.fone, email: cfg.email, cMun: cfg.cMun },
       toma,
@@ -209,8 +211,7 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
       valor, aliqSN: cfg.aliqSN, pTot: cfg.pTot,
     });
     const { key, cert } = await certificadoPem();
-    // Produção ainda está no leiaute 1.01; o ambiente de testes já usa o 1.02 (o conteúdo da DPS é o mesmo).
-    const xml = assinarDPS(dps, key, cert, forge, 'sha1', cfg.versaoDPS || (amb === '1' ? '1.01' : '1.02'));
+    const xml = assinarDPS(dps, key, cert, forge, 'sha1', versao);
     const gz = new Uint8Array(await new Response(new Blob([xml]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
     let bin = ''; gz.forEach((b) => (bin += String.fromCharCode(b)));
     const r = await receita(quem.token, SEFIN[amb] + '/nfse', 'POST', JSON.stringify({ dpsXmlGZipB64: btoa(bin) }));

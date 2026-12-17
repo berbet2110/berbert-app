@@ -1,4 +1,4 @@
-// Repassador da NFS-e Nacional (função do Vercel, Node).
+// Repassador da NFS-e Nacional e da NF-e da SEFAZ-PR (função do Vercel, Node).
 // O servidor da Receita (IIS) pede o certificado A1 no meio da conexão (renegociação TLS); o Node/OpenSSL
 // aceita isso, as funções do Supabase não. Por isso a função "fiscal" do Supabase monta e assina a nota
 // e chama este repassador, que só faz a ida e volta com o certificado. Nada é guardado aqui.
@@ -10,7 +10,10 @@ const SUPABASE = 'https://igqasilxiceywdvbkouk.supabase.co';
 const HOSTS = new Set([
   'sefin.nfse.gov.br', 'sefin.producaorestrita.nfse.gov.br',
   'adn.nfse.gov.br', 'adn.producaorestrita.nfse.gov.br',
+  'nfe.sefa.pr.gov.br', 'homologacao.nfe.sefa.pr.gov.br',
 ]);
+// Tipos de conteúdo aceitos no envio: JSON (NFS-e) ou SOAP 1.2 (NF-e).
+const TIPOS = { json: 'application/json', soap: 'application/soap+xml; charset=utf-8' };
 
 // O token de login (repassado pela função do Supabase) precisa ser de um usuário ativo.
 async function usuarioAtivo(req) {
@@ -26,12 +29,12 @@ async function usuarioAtivo(req) {
   return !!(linhas[0] && linhas[0].ativo);
 }
 
-function chamar({ url, metodo, corpo, cert, key }) {
+function chamar({ url, metodo, corpo, cert, key, tipo }) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const req = https.request({
       host: u.hostname, path: u.pathname + u.search, method: metodo || 'GET', cert, key,
-      headers: corpo ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(corpo) } : {},
+      headers: corpo ? { 'Content-Type': TIPOS[tipo] || TIPOS.json, 'Content-Length': Buffer.byteLength(corpo) } : {},
       timeout: 45000,
     }, (res) => {
       const partes = [];
@@ -52,7 +55,7 @@ module.exports = async (req, res) => {
     const b = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const u = new URL(String(b.url || ''));
     if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) return res.status(400).json({ erro: 'Endereço não permitido.' });
-    const r = await chamar({ url: u.href, metodo: b.metodo, corpo: b.corpo, cert: b.cert, key: b.key });
+    const r = await chamar({ url: u.href, metodo: b.metodo, corpo: b.corpo, cert: b.cert, key: b.key, tipo: b.tipo });
     const texto = /json|text|xml|html/i.test(r.tipo);
     return res.status(200).json({ status: r.status, tipo: r.tipo, [texto ? 'texto' : 'base64']: texto ? r.dados.toString('utf8') : r.dados.toString('base64') });
   } catch (e) {

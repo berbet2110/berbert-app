@@ -561,7 +561,7 @@ setInterval(async () => {
 
 // Avisa quando uma versão nova do sistema foi publicada, para ninguém usar uma versão antiga
 // (uma aba aberta continua com a versão de quando foi carregada).
-const VERSAO_APP = '2026-12-17.1';
+const VERSAO_APP = '2026-12-17.2';
 async function verificarVersao() {
   try {
     const r = await fetch('versao.json', { cache: 'no-store' });
@@ -3650,7 +3650,7 @@ async function notasFiscais(el) {
   const adm = DB.perfil().admin;
   el.innerHTML = `
     <div class="cabecalho"><h2>Notas fiscais</h2>
-      <div class="acoes"><button class="btn" id="nova-nota">+ Nova nota fiscal</button></div></div>
+      <div class="acoes"><button class="btn sec" id="nova-nota">+ Nota de serviço (NFS-e)</button><button class="btn" id="nova-venda">+ Nota de venda (NF-e)</button></div></div>
     <div class="abas" role="tablist">
       <button class="aba ${abaNotas === 'emitidas' ? 'ativa' : ''}" data-aba-nf="emitidas">Notas emitidas <span class="cont">${DB.listar('notas').length}</span></button>
       <button class="aba ${abaNotas === 'config' ? 'ativa' : ''}" data-aba-nf="config">Configurações da nota</button>
@@ -3658,12 +3658,15 @@ async function notasFiscais(el) {
     <div id="nf-corpo"></div>`;
   el.querySelectorAll('[data-aba-nf]').forEach((b) => b.addEventListener('click', () => { abaNotas = b.dataset.abaNf; notasFiscais(el); }));
   $('#nova-nota', el).addEventListener('click', () => novaNotaFiscal(() => notasFiscais(el)));
+  $('#nova-venda', el).addEventListener('click', () => novaNotaVenda(() => notasFiscais(el)));
   const corpo = $('#nf-corpo', el);
   if (abaNotas === 'config') {
     corpo.innerHTML = `<div class="cartao" id="cartao-nfse"><h3>Emissão (NFS-e Nacional)</h3><div class="vazio">Carregando...</div></div>
+      <div class="cartao" id="cartao-nfe"><h3>Nota fiscal de venda (NF-e)</h3><div class="vazio">Carregando...</div></div>
       <div class="cartao" id="cartao-certificado"><h3>Certificado digital A1</h3><div class="vazio">Carregando...</div></div>
       ${adm ? '' : '<p class="ajuda">Só o administrador altera estes dados.</p>'}`;
     painelNfse($('#cartao-nfse', corpo));
+    painelNfe($('#cartao-nfe', corpo));
     painelCertificado($('#cartao-certificado', corpo));
     return;
   }
@@ -3676,18 +3679,19 @@ async function notasFiscais(el) {
     const total = lista.filter((n) => n.situacao !== 'cancelada').reduce((t, n) => t + num(n.valor), 0);
     $('#nf-lista', corpo).innerHTML = lista.length ? `
       <div class="tabela-wrap"><table>
-        <thead><tr><th>Nº</th><th>Emissão</th><th>Cliente</th><th>OS</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead>
+        <thead><tr><th>Nº</th><th>Tipo</th><th>Emissão</th><th>Cliente</th><th>OS</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead>
         <tbody>${lista.map((n) => `<tr class="clicavel" data-nota="${esc(n.id)}">
           <td><b>${esc(n.numero || '—')}</b></td>
+          <td>${n.tipo === 'nfe' ? '<span class="tag laranja">Venda</span>' : '<span class="tag cinza">Serviço</span>'}</td>
           <td>${esc(new Date(n.emitidaEm).toLocaleDateString('pt-BR'))}</td>
           <td>${esc(n.clienteNome || '—')}<br><small class="suave">${esc(fmtDocNf(n.clienteDoc))}</small></td>
           <td>${n.osNumero ? esc('nº ' + n.osNumero) : '<span class="suave">avulsa</span>'}</td>
           <td class="num">${moeda(n.valor)}</td>
-          <td>${n.ambiente === 2 ? '<span class="tag amarelo">teste</span>' : n.situacao === 'cancelada' ? '<span class="tag vermelho">cancelada</span>' : '<span class="tag verde">emitida</span>'}</td>
+          <td>${n.situacao === 'cancelada' ? '<span class="tag vermelho">cancelada</span>' : n.ambiente === 2 ? '<span class="tag amarelo">teste</span>' : '<span class="tag verde">emitida</span>'}</td>
           <td><button class="btn sec peq" data-nota="${esc(n.id)}">Ver</button></td></tr>`).join('')}</tbody>
       </table></div>
       <p class="ajuda">${lista.length} nota(s) · total ${moeda(total)}</p>`
-      : `<div class="vazio">${DB.listar('notas').length ? 'Nenhuma nota com esse filtro.' : 'Nenhuma nota emitida ainda. Clique em <b>+ Nova nota fiscal</b>.'}</div>`;
+      : `<div class="vazio">${DB.listar('notas').length ? 'Nenhuma nota com esse filtro.' : 'Nenhuma nota emitida ainda. Use os botões <b>+ Nota de serviço</b> ou <b>+ Nota de venda</b>.'}</div>`;
   };
   corpo.innerHTML = `<div class="cartao">
       <div class="filtros">
@@ -3707,6 +3711,7 @@ async function notasFiscais(el) {
 // Detalhes de uma nota emitida, com chave e PDF.
 function verNotaFiscal(n, alertas) {
   if (!n) return;
+  if (n.tipo === 'nfe') return verNotaVenda(n);
   abrirModal(`NFS-e nº ${n.numero || ''}${n.ambiente === 2 ? ' (TESTE)' : ''}`, `
     ${n.ambiente === 2 ? '<p class="aviso-teste"><b>Nota de TESTE</b> — emitida no ambiente de testes, sem valor fiscal.</p>' : ''}
     <div class="det">

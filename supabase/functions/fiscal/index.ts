@@ -5,7 +5,10 @@
 //   { acao: 'nfse-salvar-config', config }                -> altera os parâmetros (só administrador)
 //   { acao: 'nfse-emitir', clienteId, osId?, valor, descricao } -> monta, assina e envia a DPS; grava em notas (e na OS)
 //   { acao: 'nfse-pdf', chave, ambiente }                 -> DANFSe (PDF) oficial da nota (só produção)
-//   { acao: 'nfse-xml', chave }                           -> XML autorizado da nota (para o DANFSe do sistema)
+//   { acao: 'nfse-xml', chave }                           -> XML autorizado da nota (NFS-e ou NF-e, para o DANFSe/DANFE)
+//   { acao: 'nfe-config' } / { acao: 'nfe-salvar-config', config } -> parâmetros da NF-e de venda (SEFAZ-PR)
+//   { acao: 'nfe-emitir', clienteId, itens:[...], tPag, infCpl?, osId? } -> monta, assina e envia a NF-e (modelo 55)
+//   { acao: 'nfe-cancelar', chave, justificativa }        -> evento de cancelamento na SEFAZ-PR
 // A ida e volta com a Receita passa pelo repassador do Vercel (api/sefin.js), porque o servidor da
 // Receita pede o certificado no meio da conexão e o Deno não aceita isso.
 // O .pfx fica na pasta privada "certificados" e a senha criptografada (AES-GCM com o segredo FISCAL_CHAVE)
@@ -13,6 +16,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import forge from 'npm:node-forge@1.3.1';
 import { montarDPS, assinarDPS, agoraBrasilia } from './dps.ts';
+import { montarNFe, assinarNFe, envelopeAutorizacao, eventoCancelamento, pegar, NS_NFE } from './nfe.ts';
 
 const URL_SB = Deno.env.get('SUPABASE_URL')!;
 const SERVICO = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -127,12 +131,12 @@ async function certificadoPem() {
 }
 
 // Ida e volta com a Receita pelo repassador do Vercel.
-async function receita(token: string, url: string, metodo = 'GET', corpo?: string) {
+async function receita(token: string, url: string, metodo = 'GET', corpo?: string, tipo?: string) {
   const pem = await certificadoPem();
   const r = await fetch('https://sistema-berbert.vercel.app/api/sefin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, apikey: Deno.env.get('SUPABASE_ANON_KEY')! },
-    body: JSON.stringify({ url, metodo, corpo, ...pem }),
+    body: JSON.stringify({ url, metodo, corpo, tipo, ...pem }),
   });
   const j = await r.json().catch(() => ({ erro: 'Resposta inválida do repassador (' + r.status + ').' }));
   if (j.erro) throw new Error(j.erro);
@@ -247,6 +251,145 @@ async function emitirNfse(quem: { token: string }, corpo: Record<string, unknown
   return { nfse, nota: { id: nfse.chave, ...nota }, alertas: j.alertas || null };
 }
 
+// ---------- NF-e de venda (modelo 55, SEFAZ-PR) ----------
+const PADRAO_NFE = {
+  ambiente: 2,            // 2 = homologação (sem valor fiscal); 1 = produção
+  serie: 1,
+  proximo: { '1': 351, '2': 1 },   // a produção continua a numeração do sistema anterior (Lira)
+  natOp: 'VENDA DE MERCADORIA',
+  csosn: '102',           // Simples Nacional sem permissão de crédito (como no sistema anterior)
+  tPag: '01',
+  infCpl: 'DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL. NAO GERA DIREITO A CREDITO FISCAL DE IPI. Dedetizadora Berbert Ltda - Banco 756 / Ag 4340 / C/C 24.828-2 - PIX 04.608.480/0001-29',
+  emit: {
+    cnpj: '04608480000129', nome: 'DEDETIZADORA BERBERT LTDA', fantasia: 'BERBERT PEST CONTROL', ie: '9048745404', crt: 1,
+    lgr: 'RUA PANAMBI', nro: '3166', bairro: 'JARDIM CIDADE ALTA II', cMun: '4104303', xMun: 'Campo Mourao', uf: 'PR', cep: '87307822', fone: '4435235927',
+  },
+  respTec: { cnpj: '04608480000129', contato: 'DEDETIZADORA BERBERT', email: 'DDBERBERT@HOTMAIL.COM', fone: '4435235927' },
+};
+const SEFAZ_PR = {
+  '1': { aut: 'https://nfe.sefa.pr.gov.br/nfe/NFeAutorizacao4', evento: 'https://nfe.sefa.pr.gov.br/nfe/NFeRecepcaoEvento4' },
+  '2': { aut: 'https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeAutorizacao4', evento: 'https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeRecepcaoEvento4' },
+};
+const TPAG = new Set(['01', '02', '03', '04', '05', '10', '11', '12', '13', '15', '16', '17', '18', '19', '90', '99']);
+
+async function lerConfigNfe() {
+  const { data } = await admin.from('config').select('valor').eq('chave', 'nfe').maybeSingle();
+  const v = data?.valor || {};
+  return { ...PADRAO_NFE, ...v, proximo: { ...PADRAO_NFE.proximo, ...(v.proximo || {}) }, emit: { ...PADRAO_NFE.emit, ...(v.emit || {}) } };
+}
+async function gravarConfigNfe(cfg: Record<string, unknown>) {
+  const r = await admin.from('config').upsert({ chave: 'nfe', valor: cfg });
+  if (r.error) throw r.error;
+}
+
+// Nome do município sem acento (como a SEFAZ costuma mostrar) a partir do código IBGE.
+async function nomeMunicipio(cMun: string) {
+  try {
+    const j = await (await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios/${cMun}`)).json();
+    const uf = j?.microrregiao?.mesorregiao?.UF?.sigla || j?.['regiao-imediata']?.['regiao-intermediaria']?.UF?.sigla || '';
+    return { nome: String(j?.nome || ''), uf };
+  } catch { return { nome: '', uf: '' }; }
+}
+
+async function soapSefaz(token: string, url: string, envelope: string) {
+  const r = await receita(token, url, 'POST', envelope, 'soap');
+  const t = r.texto || '';
+  if (r.status !== 200 && !/cStat/.test(t)) throw new Error(`A SEFAZ não respondeu agora (HTTP ${r.status}). Tente de novo em alguns minutos.`);
+  return t;
+}
+
+async function emitirNfe(quem: { token: string }, corpo: Record<string, any>) {
+  const cfg = await lerConfigNfe();
+  const amb = String(cfg.ambiente) === '1' ? '1' : '2';
+  const clienteId = String(corpo.clienteId || '');
+  if (!clienteId) throw new Error('Escolha o cliente da nota.');
+  const { data: cl } = await admin.from('clientes').select('dados').eq('id', clienteId).maybeSingle();
+  if (!cl) throw new Error('Cliente não encontrado.');
+  const cli = cl.dados || {};
+  const doc = digitos(cli.documento);
+  if (doc.length !== 11 && doc.length !== 14) throw new Error('A nota de venda precisa do CPF ou CNPJ do cliente. Corrija no cadastro do cliente.');
+  const loc = await codigoIbge(cli.cep, cli.cidade);
+  if (!loc) throw new Error('Não achei o município do cliente. Confira o CEP e a cidade no cadastro.');
+  const mun = await nomeMunicipio(loc.cMun);
+  const itens = (Array.isArray(corpo.itens) ? corpo.itens : []).map((i: any) => ({
+    codigo: String(i.codigo || '').slice(0, 60), descricao: String(i.descricao || '').trim(), ncm: digitos(i.ncm),
+    unidade: String(i.unidade || 'UN').toUpperCase().slice(0, 6), qtd: Number(i.qtd), valorUnit: Number(i.valorUnit),
+  }));
+  if (!itens.length) throw new Error('Inclua pelo menos um produto.');
+  for (const i of itens) {
+    if (!i.descricao) throw new Error('Um dos produtos está sem descrição.');
+    if (i.ncm.length !== 8) throw new Error(`O produto "${i.descricao}" está sem NCM válido (8 dígitos). Corrija em Cadastros → Produtos.`);
+    if (!(i.qtd > 0) || !(i.valorUnit > 0)) throw new Error(`Confira a quantidade e o preço de "${i.descricao}".`);
+  }
+  // O campo do cadastro é "RG / Inscrição estadual": só vale como IE para CNPJ (pessoa física nunca leva IE).
+  const ieBruto = digitos(cli.ie);
+  const ie = doc.length === 14 && ieBruto.length >= 8 && ieBruto.length <= 14 ? ieBruto : '';
+  const tPag = String(corpo.tPag || cfg.tPag).padStart(2, '0');
+  if (!TPAG.has(tPag)) throw new Error('Forma de pagamento inválida.');
+  const infCpl = [String(corpo.infCpl || '').trim(), cfg.infCpl].filter(Boolean).join(' ');
+  const { key, cert } = await certificadoPem();
+
+  let numero = Number(cfg.proximo[amb]) || 1;
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const dhEmi = agoraBrasilia();
+    const cNF = String(Math.floor(10000000 + Math.random() * 89999999));
+    const n = montarNFe({
+      amb: Number(amb), dhEmi, serie: cfg.serie, nNF: numero, cNF, natOp: cfg.natOp, csosn: cfg.csosn, emit: cfg.emit,
+      dest: { doc, nome: cli.nome, ie, lgr: cli.logradouro || cli.endereco || loc.rua, nro: cli.numero, cpl: cli.complemento,
+        bairro: cli.bairro || loc.bairro, cMun: loc.cMun, xMun: mun.nome || String(cli.cidade || '').split(/[\/-]/)[0], uf: mun.uf || 'PR', cep: loc.cep, fone: cli.telefone, email: cli.email },
+      itens, pag: { tPag, indPag: 0 }, infCpl, respTec: cfg.respTec,
+    });
+    const nfe = assinarNFe(n, key, cert, forge);
+    const resp = await soapSefaz(quem.token, SEFAZ_PR[amb].aut, envelopeAutorizacao(nfe, String(Date.now()).slice(-15)));
+    const cLote = pegar(resp, 'cStat');
+    const prot = (resp.match(/<protNFe[\s\S]*?<\/protNFe>/) || [])[0] || '';
+    const cStat = prot ? pegar(prot, 'cStat') : cLote;
+    const xMotivo = prot ? pegar(prot, 'xMotivo') : pegar(resp, 'xMotivo');
+    // Número já usado (duplicidade): pula para o próximo e tenta de novo.
+    if (['204', '539'].includes(cStat)) { numero++; continue; }
+    if (cStat !== '100') throw new Error(`A SEFAZ recusou a nota. ${cStat}: ${xMotivo || resp.slice(0, 300)}`);
+    const nProt = pegar(prot, 'nProt');
+    const protOk = /<protNFe[^>]*xmlns=/.test(prot) ? prot : prot.replace(/^<protNFe/, `<protNFe xmlns="${NS_NFE}"`);
+    const proc = `<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="${NS_NFE}" versao="4.00">${nfe}${protOk}</nfeProc>`;
+    await admin.storage.from('certificados').upload(`notas/${n.chave}.xml`, new Blob([proc], { type: 'application/xml' }), { upsert: true });
+    cfg.proximo[amb] = numero + 1;
+    await gravarConfigNfe(cfg);
+    const agora = new Date().toISOString();
+    const nota = {
+      tipo: 'nfe', chave: n.chave, numero: String(numero), serie: cfg.serie, ambiente: Number(amb), valor: n.vNF, emitidaEm: agora,
+      protocolo: nProt, descricao: itens.map((i: any) => `${i.qtd} ${i.unidade} ${i.descricao}`).join('; '), itens, tPag,
+      situacao: 'emitida', clienteId, clienteNome: cli.nome || '', clienteDoc: doc, osId: corpo.osId || null, osNumero: corpo.osNumero || null,
+    };
+    const gravou = await admin.from('notas').upsert({ id: n.chave, dados: nota, atualizado_em: agora });
+    if (gravou.error) console.error('nota não gravada na tabela notas', gravou.error);
+    return { nota: { id: n.chave, ...nota } };
+  }
+  throw new Error('A SEFAZ diz que os próximos números já foram usados. Confira o "próximo número" em Configurações da nota.');
+}
+
+async function cancelarNfe(quem: { token: string }, corpo: Record<string, any>) {
+  const chave = digitos(corpo.chave);
+  const just = String(corpo.justificativa || '').trim();
+  if (just.length < 15) throw new Error('Escreva o motivo do cancelamento (mínimo 15 letras).');
+  const { data: linha } = await admin.from('notas').select('dados').eq('id', chave).maybeSingle();
+  const nota = linha?.dados;
+  if (!nota || nota.tipo !== 'nfe') throw new Error('Nota de venda não encontrada.');
+  if (nota.situacao === 'cancelada') throw new Error('Esta nota já está cancelada.');
+  const cfg = await lerConfigNfe();
+  const { key, cert } = await certificadoPem();
+  const amb = String(nota.ambiente) === '1' ? '1' : '2';
+  const ev = eventoCancelamento({ amb, cnpj: cfg.emit.cnpj, chave, nProt: nota.protocolo, xJust: just, dhEvento: agoraBrasilia(30) }, key, cert, forge);
+  const resp = await soapSefaz(quem.token, SEFAZ_PR[amb].evento, ev.soap);
+  const ret = (resp.match(/<retEvento[\s\S]*?<\/retEvento>/) || [])[0] || resp;
+  const cStat = pegar(ret, 'cStat');
+  if (!['135', '155'].includes(cStat)) throw new Error(`A SEFAZ não cancelou. ${cStat}: ${pegar(ret, 'xMotivo') || pegar(resp, 'xMotivo')}`);
+  const agora = new Date().toISOString();
+  const nova = { ...nota, situacao: 'cancelada', canceladaEm: agora, motivoCancelamento: just, protocoloCancelamento: pegar(ret, 'nProt') };
+  await admin.from('notas').upsert({ id: chave, dados: nova, atualizado_em: agora });
+  await admin.storage.from('certificados').upload(`notas/${chave}-canc.xml`, new Blob([`<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="${NS_NFE}" versao="1.00">${ev.evento}${ret}</procEventoNFe>`], { type: 'application/xml' }), { upsert: true });
+  return { nota: { id: chave, ...nova } };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -312,9 +455,31 @@ Deno.serve(async (req) => {
       try { return resposta(await emitirNfse(quem, corpo)); } catch (e) { return resposta({ erro: String(e?.message || e) }, 400); }
     }
 
+    if (corpo.acao === 'nfe-config') return resposta({ config: await lerConfigNfe() });
+
+    if (corpo.acao === 'nfe-salvar-config') {
+      if (!quem.admin) return resposta({ erro: 'Só o administrador pode alterar os dados da nota fiscal.' }, 403);
+      const novo = await lerConfigNfe();
+      const n = corpo.config || {};
+      if (n.ambiente !== undefined) novo.ambiente = String(n.ambiente) === '1' ? 1 : 2;
+      if (n.proximo && typeof n.proximo === 'object') for (const a of ['1', '2']) if (Number(n.proximo[a]) >= 1) novo.proximo[a] = Math.floor(Number(n.proximo[a]));
+      if (typeof n.infCpl === 'string') novo.infCpl = n.infCpl.trim().slice(0, 2000);
+      if (typeof n.natOp === 'string' && n.natOp.trim()) novo.natOp = n.natOp.trim().slice(0, 60);
+      if (n.tPag && TPAG.has(String(n.tPag))) novo.tPag = String(n.tPag);
+      await gravarConfigNfe(novo);
+      return resposta({ config: novo });
+    }
+
+    if (corpo.acao === 'nfe-emitir' || corpo.acao === 'nfe-cancelar') {
+      if (!quem.admin && !quem.permissoes.includes('notas'))
+        return resposta({ erro: 'Você não tem permissão para emitir nota fiscal.' }, 403);
+      try { return resposta(corpo.acao === 'nfe-emitir' ? await emitirNfe(quem, corpo) : await cancelarNfe(quem, corpo)); }
+      catch (e) { return resposta({ erro: String(e?.message || e) }, 400); }
+    }
+
     if (corpo.acao === 'nfse-xml') {
       const chave = String(corpo.chave || '').replace(/[^0-9A-Za-z]/g, '');
-      if (chave.length !== 50) return resposta({ erro: 'Chave da nota inválida.' }, 400);
+      if (chave.length !== 50 && chave.length !== 44) return resposta({ erro: 'Chave da nota inválida.' }, 400);
       const { data: arq, error } = await admin.storage.from('certificados').download(`notas/${chave}.xml`);
       if (error || !arq) return resposta({ erro: 'XML da nota não encontrado.' }, 404);
       return resposta({ xml: await arq.text() });
